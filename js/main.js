@@ -1,3 +1,4 @@
+import './theme.js';   // first, so the theme icon is set before the rest of the module graph runs (it travels with the versioned js folder)
 import * as d3 from 'd3';
 import { eigSym, kdpp, greedyMAPLog, quality, diversity, mulberry32 } from './dpp.js';
 import { Plot3D } from './plot3d.js';
