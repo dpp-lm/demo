@@ -60,6 +60,9 @@ const slotColor = (c) => {
   return c < 0 ? css('--text-2') : palette[groupSlot(c) - 1];
 };
 
+/** The theme changed: read the palette again and redraw the legend (the caller redraws the plot). */
+export function groupsRecolor() { palette = null; lastSig = ''; renderLegend(); }
+
 /** For main.js through expert.js: group colors of the points and card dots, or null (his colors) when grouping is off. */
 export function groupColors() {
   const g = currentGroups();

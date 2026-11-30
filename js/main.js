@@ -7,7 +7,7 @@ import { usageBody, usageNotice, usageReady } from './usage.js';   // expert: us
 import { splitTwoLines } from './labels-lib.js';
 import { initExplainers } from './explain.js';
 import { authEnabled, getAuth, signIn, signOut, finishSignIn } from './hfauth.js';
-import { initExpert, noteStatus, queueWatch, poolChanged, selectionChanged, pointColors, panelBottom, xopt, xModeT } from './expert.js';   // expert:
+import { initExpert, noteStatus, queueWatch, poolChanged, selectionChanged, pointColors, panelBottom, xopt, xModeT, themeChanged } from './expert.js';   // expert:
 import { kernelFamily, drawnFamily, weightScale, lengthsFrom, pointRadii, volumeSuffix } from './expert-lib.js';   // expert:
 
 const $ = (s) => document.querySelector(s);
@@ -146,13 +146,13 @@ const QEMB4 = { id: 'qwen3-emb-4b', repo: 'Qwen/Qwen3-Embedding-4B', label: 'Qwe
 const QEMB = { id: 'qwen3-emb', repo: 'Qwen/Qwen3-Embedding-0.6B', label: 'Qwen3-Embedding-0.6B' };
 const OWN = { id: 'own', repo: 'own:Qwen/Qwen3-14B-AWQ', label: 'Qwen3 14B’s own states' };
 const BACKENDS = [
-  { id: 'server', where: 'GPU server', the: 'the GPU server', label: 'Qwen3 14B, 4-bit (AWQ) · GPU server', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
+  { id: 'server', where: 'GPU server', the: 'the GPU server', label: 'Qwen3 14B, 4-bit (AWQ), GPU server', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
     url: DEMO_SERVER, auth: false, embedders: [QEMB4, QEMB, OWN], up: null },
-  { id: 'modal', where: 'Modal', the: 'Modal', label: 'Qwen3 14B, 4-bit (AWQ) · Modal', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
+  { id: 'modal', where: 'Modal', the: 'Modal', label: 'Qwen3 14B, 4-bit (AWQ), Modal', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
     url: MODAL_URL, auth: true, embedders: [QEMB4, QEMB], up: null,
     // Listed so the settings look the same everywhere, but not runnable yet (TODO: Modal and the 4B embedder).
     unavailable: { 'qwen3-emb-4b': 'Modal’s GPU (48 GB) cannot hold Qwen3 14B and Qwen3-Embedding-4B together yet.' } },
-  { id: 'space', where: 'Hugging Face Space', the: 'the Hugging Face Space', label: 'Qwen3 14B, 4-bit (AWQ) · HF Space', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
+  { id: 'space', where: 'Hugging Face Space', the: 'the Hugging Face Space', label: 'Qwen3 14B, 4-bit (AWQ), HF Space', short: 'Qwen3 14B 4-bit', repo: 'Qwen/Qwen3-14B-AWQ',
     url: SPACE_URL, auth: true, embedders: [QEMB4], up: null },
 ];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
@@ -204,8 +204,7 @@ function showSlice(b, sl, cfg, k) {
   const N = cfg.N, a = (k - 1) * N + 1, z = k * N;
   const bt = b.batches?.find((x) => x.start <= a - 1 && z <= x.start + x.n && x.files);
   const B = BACKENDS.find((x) => x.id === b.backend) ?? BACKENDS[0];
-  const made = bt ? `Precomputed on ${B.the}` : `Sampled on ${B.the}`;
-  S.poolNote = `${made} · draw ${k} (completions ${a}–${z}).`;
+  S.poolNote = bt ? 'Precomputed samples.' : `Sampled on ${B.the}, draw ${k} (completions ${a}–${z}).`;
   setPool({ prompt: b.prompt, samples: sl.samples }, sl.G, { buf: b, k, N, embedder: cfg.embedder, key: viewKey(cfg, k) });
   setStatus(S.poolNote, { drawNext: true });
 }
@@ -384,8 +383,10 @@ function kabsch(P, Q, d) {
 function render() {
   const distinct = new Set(S.pool.samples.map((x) => x.text)).size;
   const N = S.pool.samples.length;
-  $('#stage-note').textContent = `${N} completions${distinct < N ? ` (${distinct} distinct)` : ''} · ${S.dims === 3 ? 'drag to rotate · ' : ''}${matchMedia('(pointer: coarse)').matches ? 'two fingers to move' : 'Shift-drag to move'} · tap a point to read it`;
-  $('#subset-meta').textContent = `K = ${S.sel.length} · ${S.mode === 'map' ? 'most likely (greedy)' : 'sampled'} at T = ${fmtT(S.T)} · target ${TARGETS[S.target].short}`;
+  $('#stage-note').textContent = `${N} completions${distinct < N ? ` (${distinct} distinct)` : ''}`;
+  { const touch = matchMedia('(pointer: coarse)').matches;
+    $('#stage-hint').textContent = `${S.dims === 3 ? 'Drag to rotate, ' : ''}${S.dims === 3 ? (touch ? 'two fingers to move' : 'Shift-drag to move') : (touch ? 'Two fingers to move' : 'Shift-drag to move')}, ${touch ? 'tap' : 'click'} a point to read it.`; }
+  $('#subset-meta').textContent = `K = ${S.sel.length}, ${S.mode === 'map' ? 'most likely (greedy)' : 'sampled'} at T = ${fmtT(S.T)}, target ${TARGETS[S.target].short}`;
   $('#T-out').textContent = fmtT(S.T);
   plot.update();
   renderSpectrum();
@@ -475,7 +476,7 @@ function renderCards() {
     const s = S.pool.samples[i];
     return `<li class="card${s.ended ? '' : ' cut'}${S.open?.has(i) ? ' open' : ''}" data-i="${i}">
       <div class="txt">${escapeHtml(s.text)}${s.ended ? '' : ' …'}</div>
-      <div class="meta"><span class="dot" style="background:${dotColor(i, true)}"></span>log p ${fmt(s.logp, 1)}<span>·</span><span class="fn">inclusion ${pct(incl(i))}<button type="button" class="xbtn" data-x="inclusion" aria-label="What is the inclusion probability?">?</button></span>${cutLabel(s)}</div></li>`;
+      <div class="meta"><span class="dot" style="background:${dotColor(i, true)}"></span><span>log p ${fmt(s.logp, 1)}, <span class="fn">inclusion ${pct(incl(i))}<button type="button" class="xbtn" data-x="inclusion" aria-label="What is the inclusion probability?">?</button></span></span>${cutLabel(s)}</div></li>`;
   }).join('');
   renderAllCards();
   $('#selected').querySelectorAll('.card').forEach((el) => {
@@ -509,12 +510,12 @@ function renderAllCards() {
     S.pool.samples.forEach((s, i) => { const g = groups.get(s.text); if (g) g.n++; else groups.set(s.text, { i, n: 1 }); });
     const rows = [...groups.values()].sort((a, b) => (incl(b.i) - incl(a.i)) || (S.logp[b.i] - S.logp[a.i]));
     const cut = S.pool.samples.filter((s) => !s.ended).length;
-    $('#all-meta').textContent = `${S.pool.samples.length} completions, ${rows.length} distinct${cut ? `, ${cut} cut off at the token limit` : ''} · ${S.pi ? 'by inclusion' : 'by log p'}`;
+    $('#all-meta').textContent = `${S.pool.samples.length} completions, ${rows.length} distinct${cut ? `, ${cut} cut off at the token limit` : ''}, ${S.pi ? 'by inclusion' : 'by log p'}`;
     $('#all-cards').innerHTML = rows.map(({ i, n }) => {
       const s = S.pool.samples[i], on = sel.has(s.text);
       return `<li class="card${s.ended ? '' : ' cut'}${S.open?.has(i) ? ' open' : ''}" data-i="${i}">
       <div class="txt">${escapeHtml(s.text)}${s.ended ? '' : ' …'}</div>
-      <div class="meta"><span class="dot" style="background:${dotColor(i, on)}${pointColors() && on ? `;box-shadow:0 0 0 1.5px var(--surface),0 0 0 3px ${css('--accent')}` : ''}"></span>${n > 1 ? `×${n}<span>·</span>` : ''}log p ${fmt(s.logp, 1)}<span>·</span>inclusion ${pct(incl(i))}${cutLabel(s)}</div></li>`;
+      <div class="meta"><span class="dot" style="background:${dotColor(i, on)}${pointColors() && on ? `;box-shadow:0 0 0 1.5px var(--surface),0 0 0 3px ${css('--accent')}` : ''}"></span><span>${n > 1 ? `×${n}, ` : ''}log p ${fmt(s.logp, 1)}, inclusion ${pct(incl(i))}</span>${cutLabel(s)}</div></li>`;
     }).join('');
     $('#all-cards').querySelectorAll('.card').forEach((el) => {
       el.onmouseenter = () => plot.highlight(+el.dataset.i);
@@ -538,7 +539,7 @@ const tip = $('#tooltip');
 function showTip(i, x, y) {
   if (i < 0) { tip.hidden = true; return; }
   const s = S.pool.samples[i];
-  tip.innerHTML = `${escapeHtml(s.text)}${s.ended ? '' : '…'}<div class="meta">log p ${fmt(s.logp, 2)} · inclusion ${pct(inclusionOfText()(i))}${S.sel.includes(i) ? ' · <b>selected</b>' : ''}${s.ended ? '' : ` · ${cutLabel(s)}`}</div>`;
+  tip.innerHTML = `${escapeHtml(s.text)}${s.ended ? '' : '…'}<div class="meta">log p ${fmt(s.logp, 2)}, inclusion ${pct(inclusionOfText()(i))}${S.sel.includes(i) ? ', <b>selected</b>' : ''}${s.ended ? '' : `, ${cutLabel(s)}`}</div>`;
   tip.hidden = false;
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.min(window.innerWidth - r.width - 8, x + 14) + 'px';
@@ -577,6 +578,15 @@ class Plot2D {
     this.svg.attr('viewBox', `0 0 ${W} ${H}`);
     this.svg.select('#grid-mask rect').attr('width', W).attr('height', H);
     if (this.bx) this.draw(false);
+  }
+  /** The open area's center moved right by dx px: move the drawing with it, keeping the zoom. */
+  shiftX(dx) {
+    if (!this.svg || !this.bx) return;
+    const [r0, r1] = this.bx.range();
+    this.bx.range([r0 + dx, r1 + dx]);
+    const k = this.zt.k;
+    if (k !== 1) this.svg.call(this.zoom.transform, d3.zoomIdentity.translate(this.zt.x + dx * (1 - k), this.zt.y).scale(k));
+    else this.draw(false);
   }
   reset() { this.el.innerHTML = ''; this.svg = null; this.zt = d3.zoomIdentity; this.bx = null; }
   build() {
@@ -646,6 +656,12 @@ class Plot2D {
     this.bx = d3.scaleLinear().domain([x0, x1]).range([r.L, r.R]);
     this.by = d3.scaleLinear().domain([y0, y1]).range([r.B, r.T]);
   }
+  /** The theme changed: the parts drawn once in build() take the new colors; update() redraws the rest. */
+  recolor() {
+    if (!this.svg) return;
+    this.gOrigin.select('path').attr('stroke', css('--muted'));
+    this.svg.select('#arrowhead path').attr('fill', css('--accent'));
+  }
   update() {
     if (!this.svg) this.build();
     const N = S.logp.length, dims = S.dims, H = this.H;
@@ -688,7 +704,7 @@ class Plot2D {
       .attr('cx', (i) => gp[i][0]).attr('cy', (i) => gp[i][1]);
     const xc = pointColors();   // expert: group colors, selected points larger with an outline
     go(this.gDot.selectAll('circle').data(idx).join('circle')
-      .attr('fill', (i) => (xc ? (sel.has(i) ? xc.selColor(i) : xc.color(i)) : sel.has(i) ? css('--accent') : css('--ink')))
+      .attr('fill', (i) => (xc ? (sel.has(i) ? xc.selColor(i) : xc.color(i)) : sel.has(i) ? css('--accent') : css('--point')))
       .attr('stroke', (i) => (xc && sel.has(i) ? css('--text') : css('--surface'))).attr('stroke-width', (i) => (xc && sel.has(i) ? 1.4 : 0.75))
       .attr('r', (i) => (xc ? (sel.has(i) ? 3.6 : 2.6) : 1.6) * (S.rs ? S.rs[i] : 1))   // expert: S.rs, point size shows quality
       .sort((a, b) => sel.has(a) - sel.has(b)))
@@ -722,7 +738,7 @@ class Plot2D {
 // Point colors for the 3-D plot: his ink and red, or (expert: Groups) the group colors with the selected points outlined and the red rods kept.
 const colorHooks = () => {
   const xc = pointColors();
-  return xc ? { color: xc.color, selColor: xc.selColor, rodColor: () => css('--accent'), selRing: css('--text'), flat: true, big: 1.7 } : { color: () => css('--ink'), selColor: () => css('--accent') };
+  return xc ? { color: xc.color, selColor: xc.selColor, rodColor: () => css('--accent'), selRing: css('--text'), flat: true, big: 1.7 } : { color: () => css('--point'), selColor: () => css('--accent') };
 };
 const plot = {
   p2: new Plot2D($('#plot')),
@@ -742,8 +758,9 @@ const plot = {
       }
       this.p3.update({
         coords: S.proj.shown ?? S.proj.coords, c: S.c, sel: S.sel, fitted: S.proj.fitted, exact: axesFitSel(),
-        rs: S.rs, ghost: !!xopt()?.ghost, volume: !coneOpen(), ghostColor: css('--ghost'),   // expert:
-        ...colorHooks(), accent: css('--accent'), text: css('--text-2'), muted: css('--muted'), bg: css('--surface'),
+        rs: S.rs, ghost: !!xopt()?.ghost, volume: !coneOpen(), ghostColor: css('--ghost'), gridMix: parseFloat(css('--grid-mix')) || 0.3, pointFade: parseFloat(css('--point-fade')) || 0.6,   // expert:
+        ...colorHooks(), accent: css('--accent'), text: css('--text-2'), muted: css('--muted'), bg: css(wide.matches ? '--bg' : '--surface'),   // the plot is the page itself on wide screens, a card on phones
+       
       });
     } else this.p2.update();
   },
@@ -835,7 +852,7 @@ function openArea() {
   if (!wide.matches) return { L: 8, T: 8, R: p.width - 8, B: p.height - 8 };
   const left = Math.max($('.dock').getBoundingClientRect().right, $('.top').getBoundingClientRect().right);
   const mat = panelBottom();   // expert: the similarity-matrices panel, when open, takes the bottom of the open area
-  return { L: left + 20 - p.left, T: 20 - p.top, R: $('.rail').getBoundingClientRect().left - 20 - p.left, B: Math.min($('#details').getBoundingClientRect().top, mat ?? Infinity) - 20 - p.top };
+  return { L: left + 20 - p.left, T: 20 - p.top, R: (document.documentElement.classList.contains('rail-closed') ? innerWidth : $('.rail').getBoundingClientRect().left) - 20 - p.left, B: Math.min($('#details').getBoundingClientRect().top, mat ?? Infinity) - 20 - p.top };
 }
 
 // ---------------------------------------------------------------- inspector
@@ -1176,7 +1193,7 @@ function wire() {
     usageNotice();   // expert: the research notice follows the selected backend
   };
   refreshNote = modelNote;
-  const advSum = () => ($('#adv-sum').textContent = `${backend().short} · ${readConfig().N} samples`);
+  const advSum = () => ($('#adv-sum').textContent = `${backend().short}, ${readConfig().N} samples`);
   const onSettings = () => { fillEmbedders(); advSum(); modelNote(); configChanged(); };
   window.__settingsChanged = onSettings;
   window.__fillEmbedders = fillEmbedders;
@@ -1226,8 +1243,8 @@ function wire() {
       '<!-- What happened, or what would you like? -->', '', '',
       '---', '<!-- The settings when you clicked Feedback (delete anything you would rather not share). -->',
       `- Prompt: ${c.prompt}`,
-      `- Model: ${backend().label} · embedding ${embedderOf(backend()).label} · N ${c.N} · T′ ${c.Tprime} · max tokens ${c.maxNewTokens}`,
-      `- T ${fmtT(S.T)} · K ${S.K} · ${S.mode === 'map' ? 'Most likely' : 'Sample'} · target ${TARGETS[S.target].short} · ${S.dims}-D`,
+      `- Model: ${backend().label}, embedding ${embedderOf(backend()).label}, N ${c.N}, T′ ${c.Tprime}, max tokens ${c.maxNewTokens}`,
+      `- T ${fmtT(S.T)}, K ${S.K}, ${S.mode === 'map' ? 'most likely' : 'sample'}, target ${TARGETS[S.target].short}, ${S.dims}-D`,
       `- Screen: ${innerWidth}×${innerHeight}`,
     ].join('\n');
     $('#feedback').href = 'https://github.com/timvieira/dpp-lm-demo/issues/new?' + new URLSearchParams({ title: 'Feedback: ', body });
@@ -1254,6 +1271,26 @@ function wire() {
     note.style.left = `${Math.max(8, Math.min(r.left - bar.left - 16, bar.width - Math.min(520, bar.width - 16) - 8))}px`;
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('#fit-note, #fit-why')) $('#fit-note').classList.remove('show'); });
+  // The Selected subset rail can be hidden (wide screens only; the buttons are not shown on narrow ones).
+  {
+    const root = document.documentElement, hide = $('#rail-hide'), show = $('#rail-show');
+    const setRail = (closed, focus) => {
+      const mid = () => { const a = openArea(); return (a.L + a.R) / 2; };
+      const c0 = wide.matches && S.pool ? mid() : null;
+      root.classList.toggle('rail-closed', closed);
+      if (c0 !== null) {
+        const dx = mid() - c0;
+        if (dx) { plot.p3?.shiftX(dx); plot.p2.shiftX(dx); }
+      }
+      show.hidden = !closed; hide.setAttribute('aria-expanded', String(!closed));
+      try { localStorage.setItem('rail', closed ? 'closed' : 'open'); } catch {}
+      if (focus) (closed ? show : hide).focus();
+    };
+    let saved = null; try { saved = localStorage.getItem('rail'); } catch {}
+    setRail(saved === 'closed', false);
+    hide.onclick = () => setRail(true, true);
+    show.onclick = () => setRail(false, true);
+  }
   // The controls column starts under the title block, whatever its height: keep --top-h equal to it.
   const top = document.querySelector('.top');
   new ResizeObserver(() => {
@@ -1322,6 +1359,17 @@ function wire() {
 }
 
 wire();
+// A change of theme (the button in js/theme.js, or the OS setting while the theme is "system"): both plots read their
+// colors from CSS variables when they draw, so redraw them. The 2-D view keeps its zoom, the 3-D view its camera and
+// the pool its selection: only colors are read again.
+document.addEventListener('themechange', () => {
+  themeChanged();
+  if (!S.pool) return;
+  plot.p2.recolor();
+  plot.update();
+  renderCards();
+  if ($('#label-full').checked) placeLabels();
+});
 // Coming back from Hugging Face: restore the settings; run if the sign-in succeeded.
 finishSignIn().then((r) => {
   if (!r) return;

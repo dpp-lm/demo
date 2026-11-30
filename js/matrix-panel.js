@@ -34,7 +34,7 @@ export const panelBottom = () => (open && wide?.matches && panel && !panel.hidde
 // ---------------------------------------------------------------- colors
 function colormap() {
   if (ctx.isExpert() && opt.color === 'viridis') return { cmap: viridis, stops: [0, 0.25, 0.5, 0.75, 1].map((t) => viridis(t)) };
-  const lo = parseHex(css('--surface')) ?? [251, 250, 248], hi = parseHex(css('--ink')) ?? [85, 85, 85];
+  const lo = parseHex(css('--surface')) ?? [251, 250, 248], hi = parseHex(css('--point')) ?? [85, 85, 85];
   return { cmap: rampBetween(lo, hi), stops: [lo, hi] };
 }
 const colorbar = (sc, { stops }) => `<div class="mp-cbar"><span>${fmtSig(sc.min)}</span><span class="mp-grad" style="background:linear-gradient(90deg,${stops.map((c) => `rgb(${c.join(',')})`).join(',')})"></span><span>${fmtSig(sc.max)}</span></div>`;

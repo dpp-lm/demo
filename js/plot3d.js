@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+// Colors come from the page's CSS variables (they change with the theme); main.js passes them in update(o) and these
+// are the fallbacks when it does not. The renderer is transparent, so the page shows through as the background.
+const cssv = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
 // The x, y, z axes through the origin, from −1 to 1 (the length of every embedding). Coloured per
 // vertex so the near end is darker than the far end (see shadeDepth).
 function axesLines(scale) {
@@ -25,9 +29,9 @@ function axesLines(scale) {
 
 // The floor: a grid in the x–z plane through the origin, cells of 1/8, that fades out with distance
 // from the origin (gone by 6 units), so it reads as endless and no edge ever comes into view.
-function endlessFloor(scale, bg, ink) {
+function endlessFloor(scale, bg, ink, mix = 0.3) {
   const R = 6, step = 1 / 8, seg = 1 / 16, pos = [], col = [], c = new THREE.Color();
-  const shade = (x, z) => { const t = Math.max(0, 1 - Math.hypot(x, z) / R); c.copy(bg).lerp(ink, 0.3 * t); return [c.r, c.g, c.b]; };
+  const shade = (x, z) => { const t = Math.max(0, 1 - Math.hypot(x, z) / R); c.copy(bg).lerp(ink, mix * t); return [c.r, c.g, c.b]; };
   for (let k = -R; k <= R + 1e-9; k += step) {
     for (let u = -R; u < R - 1e-9; u += seg) {
       for (const [x0, z0, x1, z1] of [[k, u, k, u + seg], [u, k, u + seg, k]]) {
@@ -166,11 +170,11 @@ export class Plot3D {
     // The x, y, z axes through the origin, which the view turns about, with arrowheads at their positive
     // ends; and a faint floor grid in the x–z plane through the origin (as in the paper's Fig. 1).
     this.globe = axesLines(this.scale);
-    this.globeInk = new THREE.Color(o.text ?? '#555555');
+    this.globeInk = new THREE.Color(o.text ?? cssv('--text-2'));
     this.group.add(this.globe);
     const z = this.frameH ?? this.camera.top;
     this.heads = [];
-    const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(o.bg ?? '#fbfaf8').lerp(this.globeInk, 0.55) });
+    const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(o.bg ?? cssv('--surface')).lerp(this.globeInk, 0.55) });
     for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
       const dir = new THREE.Vector3(...d), head = new THREE.Mesh(new THREE.ConeGeometry(0.014 * z, 0.045 * z, 14), headMat);
       head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -179,7 +183,7 @@ export class Plot3D {
       this.heads.push(head);
       this.group.add(head);
     }
-    this.group.add(endlessFloor(this.scale, new THREE.Color(o.bg ?? '#fbfaf8'), new THREE.Color(o.text ?? '#555555')));
+    this.group.add(endlessFloor(this.scale, new THREE.Color(o.bg ?? cssv('--surface')), new THREE.Color(o.text ?? cssv('--text-2')), o.gridMix ?? 0.3));
     // Points.
     // Radius tied to the zoom: about 1.5 px on a 600-px-tall plot, the same as the 2-D dots.
     const sphere = new THREE.SphereGeometry(0.0055 * (this.frameH ?? this.camera.top), 10, 8);
@@ -190,12 +194,12 @@ export class Plot3D {
     // Base colours; shadeDepth() fades each toward the background by its distance from the viewer.
     this.base = Array.from({ length: N }, (_, i) => new THREE.Color(sel.has(i) ? o.selColor(i) : o.color(i)));
     this.isSel = Array.from({ length: N }, (_, i) => sel.has(i));
-    this.bgCol = new THREE.Color(o.bg ?? '#fbfaf8');
+    this.bgCol = new THREE.Color(o.bg ?? cssv('--surface'));
     for (let i = 0; i < N; i++) this.mesh.setColorAt(i, this.base[i]);
     this.group.add(this.mesh);
     this.gmesh = null;
     if (this.gtar) {   // expert
-      this.gmesh = new THREE.InstancedMesh(sphere, new THREE.MeshBasicMaterial({ color: new THREE.Color(o.ghostColor ?? '#c9c1b4'), transparent: true, opacity: 0.85, depthWrite: false }), N);
+      this.gmesh = new THREE.InstancedMesh(sphere, new THREE.MeshBasicMaterial({ color: new THREE.Color(o.ghostColor ?? cssv('--ghost')), transparent: true, opacity: 0.85, depthWrite: false }), N);
       this.group.add(this.gmesh);
     }
     // Arrows + parallelepiped edges are rebuilt every tick from current positions.
@@ -242,7 +246,7 @@ export class Plot3D {
     const r0 = 0.0055 * (this.frameH ?? this.camera.top) * (this.frameH ? this.view.h / this.frameH : 1);
     const disc = (p, r, c, side) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: c, side })); m.position.copy(p); this.dyn.add(m); };
     if (o.selRing) for (const i of o.sel) { disc(this.current[i], 2.5 * r0, o.selRing, THREE.BackSide); disc(this.current[i], 1.6 * r0, o.selColor(i), THREE.FrontSide); }
-    for (const i of this.marks ?? []) if (this.current[i]) disc(this.current[i], 3.4 * r0, new THREE.Color(o.text ?? '#555555'), THREE.BackSide);
+    for (const i of this.marks ?? []) if (this.current[i]) disc(this.current[i], 3.4 * r0, new THREE.Color(o.text ?? cssv('--text-2')), THREE.BackSide);
     if (o.sel.length >= 2 && few && o.volume !== false && o.exact !== false) {
       const v = o.sel.map((i) => this.current[i]);
       const n = v.length;
@@ -279,7 +283,7 @@ export class Plot3D {
     const span = Math.max(hi - lo, 1e-6), c = new THREE.Color();
     ds.forEach((d, i) => {
       const t = (d - lo) / span;   // 0 nearest, 1 farthest
-      c.copy(this.base[i]).lerp(this.bgCol, (this.flat ? 0.15 : this.isSel[i] ? 0.35 : 0.6) * t);   // expert: a color scale is faded much less
+      c.copy(this.base[i]).lerp(this.bgCol, (this.flat ? 0.15 : this.isSel[i] ? 0.35 : this.o.pointFade ?? 0.6) * t);   // expert: a color scale is faded much less
       this.mesh.setColorAt(i, c);
     });
     this.mesh.instanceColor.needsUpdate = true;
@@ -337,6 +341,13 @@ export class Plot3D {
     const W = this.el.clientWidth || 600, H = this.el.clientHeight || 450, a = W / H;
     Object.assign(this.camera, { left: v.cx - v.h * a, right: v.cx + v.h * a, top: v.cy + v.h, bottom: v.cy - v.h });
     this.camera.updateProjectionMatrix();
+  }
+  /** The open area's center moved right by dx px: move the drawing with it, keeping rotation and zoom. */
+  shiftX(dx) {
+    if (!this.camSet) return;
+    const H = this.el.clientHeight || 450;
+    this.setView({ ...this.view, cx: this.view.cx - dx * (2 * this.view.h) / (this.camera.zoom * H) });
+    if (this.initial) this.initial.view.cx -= dx * (2 * this.initial.view.h) / H;   // double-click resets to the new frame
   }
   installPan() {
     const cv = this.renderer.domElement, touches = new Map();

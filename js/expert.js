@@ -16,8 +16,8 @@ import { EXPLAIN } from './explain.js';
 import { usageStatus, initUsage } from './usage.js';
 import { drawCacheOn } from './draws-lib.js';
 import { serverExtras, queueText, newRequestId } from './expert-lib.js';
-import { groupsSection, initGroups, groupColors, groupInfo, groupsOff } from './groups.js';
-import { initInclusion, inclusionColors, inclusionRefresh, onInclusionOn } from './inclusion.js';
+import { groupsSection, initGroups, groupColors, groupInfo, groupsOff, groupsRecolor } from './groups.js';
+import { initInclusion, inclusionColors, inclusionRefresh, inclusionRecolor, onInclusionOn } from './inclusion.js';
 import { principledSection, initUnprincipled, npState, npModeT } from './unprincipled.js';
 import { initMatrices, matricesRefresh, matricesReset, panelBottom as matPanelBottom } from './matrix-panel.js';
 
@@ -37,6 +37,8 @@ export const onOff = (fn) => listeners.off.push(fn);
 export const poolChanged = () => { if (on) listeners.pool.forEach((f) => f()); };
 export const selectionChanged = () => { matricesRefresh(); inclusionRefresh(); if (on) listeners.selection.forEach((f) => f()); };   // the matrices panel is in the default view too
 /** Colors for the points and card dots: by inclusion probability (View menu, every visitor), else by group (expert switch on and Groups on), else null (his colors). */
+/** The theme changed: drop the cached colors of the colorings and the similarity matrices (main.js then redraws the plots and the cards). */
+export const themeChanged = () => { inclusionRecolor(); groupsRecolor(); matricesRefresh(true); };
 export const pointColors = () => inclusionColors() ?? (on ? groupColors() : null);
 /** The "Not super principled" options while the switch is on, else null (the default page). */
 export const xopt = () => (on ? npState() : null);
@@ -94,7 +96,7 @@ function applyServerExtras() {
   const byId = new Map(B.embedders.map((e) => [e.id, e]));
   const derived = x.models.map((m) => ({
     ...B, id: `server:${m.key}`, modelKey: m.key, repo: m.repo, short: m.name, expert: true,
-    label: `${m.name} · GPU server${m.state === 'cold' || m.state === 'loading' ? ' (loads on first run)' : ''}`,
+    label: `${m.name}, GPU server${m.state === 'cold' || m.state === 'loading' ? ' (loads on first run)' : ''}`,
     embedders: m.embedders.map((id) => byId.get(id)).filter(Boolean),
     get up() { return B.up; },
   }));

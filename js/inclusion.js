@@ -15,16 +15,18 @@ const turnedOn = [];
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const hex = (c) => `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
 // Color scales, each a map from a scale position in [0, 1] to [r, g, b]: saturated all the way, light for unlikely
-// completions and dark for likely ones. None is red (red marks the selection).
+// completions and dark for likely ones (reversed on a dark page, see below). None is red (red marks the selection).
 const through = (...stops) => (t) => {
   const x = Math.min(1, Math.max(0, t)) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(x)), f = x - k;
   return stops[k].map((a, c) => Math.round(a + f * (stops[k + 1][c] - a)));
 };
+const dark = () => css('--is-dark') === '1';
 const gray = () => { const f = rampBetween(parseHex(css('--ramp-lo')) ?? [195, 189, 179], parseHex(css('--ramp-hi')) ?? [42, 42, 42]); return (t) => f(inclusionShade(t)); };
 const PALETTES = {
-  viridis: { label: 'Viridis', make: () => (t) => viridis(0.9 * (1 - t)) },
-  blue: { label: 'Blue', make: () => through([120, 200, 255], [40, 130, 245], [20, 70, 200], [8, 20, 100]) },
-  purple: { label: 'Purple', make: () => through([228, 170, 252], [168, 84, 238], [110, 30, 190], [50, 5, 95]) },
+  // On a dark page the order flips so that likely completions stay the most visible: dim for unlikely, bright for likely.
+  viridis: { label: 'Viridis', make: () => (dark() ? (t) => viridis(0.12 + 0.88 * t) : (t) => viridis(0.9 * (1 - t))) },
+  blue: { label: 'Blue', make: () => (dark() ? through([46, 78, 160], [40, 130, 245], [100, 180, 255], [185, 228, 255]) : through([120, 200, 255], [40, 130, 245], [20, 70, 200], [8, 20, 100])) },
+  purple: { label: 'Purple', make: () => (dark() ? through([92, 48, 150], [140, 70, 210], [190, 125, 245], [238, 195, 255]) : through([228, 170, 252], [168, 84, 238], [110, 30, 190], [50, 5, 95])) },
   gray: { label: 'Gray', make: gray },
 };
 let palette = 'viridis', steps = false;
@@ -52,7 +54,7 @@ function state() {
 export function inclusionColors() {
   const s = state();
   if (!s || s.undef) return null;
-  const f = (i) => s.colors[i] ?? css('--ink');
+  const f = (i) => s.colors[i] ?? css('--point');
   return { color: f, selColor: f, dot: f };
 }
 
@@ -69,6 +71,13 @@ function renderLegend() {
   legend.innerHTML = `<span class="x-il-title">Inclusion probability</span>
     <span class="x-il-bar"><span class="x-il-grad" style="background:linear-gradient(90deg,${stops.join(',')})"></span><span class="x-il-ticks">${inclusionTicks(s.lo, s.hi).map((k) => `<span style="left:${100 * k.t}%">${k.label}</span>`).join('')}</span></span>
     <span class="x-chip-note">linear from the smallest to the largest value${steps ? `, ${INCLUSION_STEPS} steps` : ''}, selected points are outlined</span>`;
+}
+
+/** The theme changed: the colors were computed for the old one. Recompute them and redraw the legend (the caller redraws the plot). */
+export function inclusionRecolor() {
+  cache = null;
+  lastSig = '';
+  inclusionRefresh();
 }
 
 /** After every render: redraw the legend when what it shows has changed. */
