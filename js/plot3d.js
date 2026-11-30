@@ -157,9 +157,6 @@ export class Plot3D {
       return new THREE.Vector3(c[0] * f, c[1] * f, c[2] * f);
     });
     if (!this.current || this.current.length !== N) this.current = this.targets.map((v) => v.clone());
-    // expert: unit positions (faint dots at length 1), moved like the points
-    this.gtar = o.ghost ? o.coords.map((c) => new THREE.Vector3(c[0] * s, c[1] * s, c[2] * s)) : null;
-    if (this.gtar && (!this.gcur || this.gcur.length !== N)) this.gcur = this.gtar.map((v) => v.clone());
     this.rebuildStatic();
   }
 
@@ -197,11 +194,6 @@ export class Plot3D {
     this.bgCol = new THREE.Color(o.bg ?? cssv('--surface'));
     for (let i = 0; i < N; i++) this.mesh.setColorAt(i, this.base[i]);
     this.group.add(this.mesh);
-    this.gmesh = null;
-    if (this.gtar) {   // expert
-      this.gmesh = new THREE.InstancedMesh(sphere, new THREE.MeshBasicMaterial({ color: new THREE.Color(o.ghostColor ?? cssv('--ghost')), transparent: true, opacity: 0.85, depthWrite: false }), N);
-      this.group.add(this.gmesh);
-    }
     // Arrows + parallelepiped edges are rebuilt every tick from current positions.
     this.dyn = new THREE.Group();
     this.group.add(this.dyn);
@@ -217,19 +209,11 @@ export class Plot3D {
     this.laidH = this.view.h;
     for (const hd of this.heads ?? []) hd.scale.setScalar(sc);
     this.current.forEach((p, i) => {
-      const r = sc * (o.big ?? 1) * (o.rs ? o.rs[i] : 1);   // expert: o.rs, radius from quality; otherwise all points the same size
+      const r = sc * (o.big ?? 1);
       m.makeScale(r, r, r).setPosition(p);
       this.mesh.setMatrixAt(i, m);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.gmesh && this.gcur) {   // expert: a unit position is drawn only where it differs from its point
-      this.gcur.forEach((g, i) => {
-        const far = g.distanceTo(this.current[i]) >= 0.03;
-        m.makeScale(far ? sc : 0, far ? sc : 0, far ? sc : 0).setPosition(g);
-        this.gmesh.setMatrixAt(i, m);
-      });
-      this.gmesh.instanceMatrix.needsUpdate = true;
-    }
     for (const ch of [...this.dyn.children]) { this.dyn.remove(ch); ch.geometry?.dispose(); ch.material?.dispose?.(); }
     const few = o.sel.length <= 3;
     const O = new THREE.Vector3();
@@ -316,7 +300,6 @@ export class Plot3D {
   frameFor(o, s, turn) {
     const pts = o.coords.map((c, i) => c.map((x) => x * o.c[i] * s));
     pts.push([0, 0, 0]);
-    if (o.ghost) for (const c of o.coords) pts.push(c.map((x) => x * s));   // expert: unit positions
     const sel = o.sel.length >= 2 && o.sel.length <= 3 && o.volume !== false ? o.sel : [];
     for (let mask = 3; mask < 1 << sel.length; mask++) {
       if ((mask & (mask - 1)) === 0) continue;   // single vectors are points already
@@ -424,7 +407,6 @@ export class Plot3D {
   projected(o, s) {
     const pts = o.coords.map((c, i) => c.map((x) => x * o.c[i] * s));
     const sel = o.sel.length >= 2 && o.sel.length <= 3 && o.volume !== false ? o.sel : [];
-    if (o.ghost) for (const c of o.coords) pts.push(c.map((x) => x * s));   // expert: unit positions
     for (let mask = 3; mask < 1 << sel.length; mask++) {
       if ((mask & (mask - 1)) === 0) continue;
       pts.push([0, 1, 2].map((d) => sel.reduce((acc, i, k) => acc + (mask & (1 << k) ? pts[i][d] : 0), 0)));
@@ -448,10 +430,6 @@ export class Plot3D {
     this.current.forEach((p, i) => {
       const t = this.targets[i];
       if (p.distanceToSquared(t) > 1e-10) { p.lerp(t, 0.18); moving = true; }
-    });
-    this.gcur?.forEach((p, i) => {   // expert: unit positions
-      const t = this.gtar?.[i];
-      if (t && p.distanceToSquared(t) > 1e-10) { p.lerp(t, 0.18); moving = true; }
     });
     if (moving) this.layout();
   }

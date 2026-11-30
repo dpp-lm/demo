@@ -30,7 +30,7 @@
 <header class="top">
   <div class="brand">
     <h1>Diverse Sampling from Language Models</h1>
-    <nav class="links"><a href="https://dpp-lm.github.io/">Project page</a><a href="https://arxiv.org/abs/2611.25003" target="_blank" rel="noopener">Paper ↗</a><a id="feedback" href="https://github.com/timvieira/dpp-lm-demo/issues/new" target="_blank" rel="noopener" title="Report a problem or suggest something (a GitHub issue)">Feedback ↗</a><button class="theme-btn" type="button">Theme: system</button></nav>   <!-- expert: project page link -->
+    <nav class="links"><a href="https://dpp-lm.github.io/">Project page</a><a href="https://arxiv.org/abs/2611.25003" target="_blank" rel="noopener">Paper ↗</a></nav>   <!-- expert: project page link -->
   </div>
   <div class="top-row">
     <button type="button" id="details-btn" class="btn details-btn" aria-controls="details" aria-expanded="false">Details<span class="flag" aria-hidden="true"></span></button>
@@ -45,7 +45,11 @@
       <div class="plot-box">
         <div id="plot" class="plot" aria-label="Projection of the completions' embeddings"></div>
         <div id="labels" class="labels" aria-hidden="true"></div>
-        <p id="stage-hint" class="stage-hint"></p>
+        <div class="hint-block" id="hint-block">
+          <p id="stage-hint" class="stage-hint"></p>
+          <p id="usage-note" class="stage-hint" hidden></p><!-- expert: research notice, shown for the GPU server when its status says logsRuns -->
+        </div>
+        <button class="theme-btn" type="button" aria-label="Theme: system" title="Theme: system"></button>
       </div>
       <div id="inspect" class="inspect" aria-live="polite" hidden></div>
     </div>
@@ -101,7 +105,6 @@
         </div>
       </div>
       <p id="live-status" class="status" aria-live="polite"></p>
-      <p id="usage-note" class="status" hidden></p><!-- expert: research notice, shown for the GPU server when its status says logsRuns -->
     </section>
 
     <section class="step step-2" aria-label="Subset">
@@ -154,7 +157,7 @@
           <summary>View</summary>
           <div class="menu">
             <label class="toggle"><input type="checkbox" id="label-toggle" checked><span>Label selected points</span></label>
-            <label class="toggle"><input type="checkbox" id="label-full"><span>Full sentence, on two lines</span></label>
+            <label class="toggle"><input type="checkbox" id="label-full" checked><span>Full sentence, on two lines</span></label>
             <label class="toggle"><input type="checkbox" id="incl-toggle"><span>Color by inclusion probability<button type="button" class="xbtn" data-x="inclcolor" aria-label="What does the color show?">?</button></span></label><!-- expert: colors the points by S.pi (js/inclusion.js) -->
             <!-- Advanced: the target quality reweights the same completions, like T. -->
             <div class="menu-field"><span class="lab" id="target-lab">Target quality<button type="button" class="xbtn" data-x="target" aria-label="What is the target quality?">?</button></span><span class="pick" id="target" role="group" aria-labelledby="target-lab"></span></div>

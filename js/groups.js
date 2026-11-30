@@ -9,10 +9,11 @@ import { groupTexts } from './matrices.js';
 import { usageBody } from './usage.js';
 import { setInclusion } from './inclusion.js';
 
-const DEFAULTS = { on: false, method: 'tree', k: 6, naming: 'num', llm: false };
-const NAMINGS = [{ id: 'num', label: 'Numbers' }, { id: 'kw', label: 'Keywords' }, { id: 'medoid', label: 'Typical member' }];
+const DEFAULTS = { on: false, method: 'tree', k: 6, naming: 'llm' };
+const NAMINGS = [{ id: 'llm', label: 'Described by the language model' }, { id: 'num', label: 'Numbers' }, { id: 'kw', label: 'Keywords' }, { id: 'medoid', label: 'Typical member' }];
 const K_MIN = 2, K_MAX = 8;
 let st = { ...DEFAULTS };
+let lastAvail = false;
 let ctx = null;   // { H, isExpert, rerender }
 let legend = null, palette = null, descTimer = 0, lastSig = '';
 
@@ -41,7 +42,10 @@ export function currentGroups() {
   return g;
 }
 
-/** The names shown for the groups: the language model's when they have arrived, else the chosen naming (numbers by default). */
+/** The naming in use: the language model's needs the GPU server's /describe, else Numbers stand in. */
+const namingNow = () => (st.naming === 'llm' && !describeInfo() ? 'num' : st.naming);
+
+/** The names shown for the groups: the language model's when they have arrived, else Numbers while they are fetched or unavailable. */
 function namesOf(g) {
   const pool = ctx.H.pool(), N = pool.samples.length;
   if (llmOn()) {
@@ -49,10 +53,11 @@ function namesOf(g) {
     if (Array.isArray(v)) return v.map((x, c) => x || `Group ${c + 1}`);
     if (v === 'failed') return Array.from({ length: g.k }, (_, c) => `Group ${c + 1}`);
   }
-  if (!g.baseNames.has(st.naming)) {
-    g.baseNames.set(st.naming, groupNames(st.naming, { label: g.label, k: g.k, texts: pool.samples.map((x) => x.text), logp: pool.samples.map((x) => x.logp), G: ctx.H.G(), N }));
+  const nm = st.naming === 'llm' ? 'num' : st.naming;
+  if (!g.baseNames.has(nm)) {
+    g.baseNames.set(nm, groupNames(nm, { label: g.label, k: g.k, texts: pool.samples.map((x) => x.text), logp: pool.samples.map((x) => x.logp), G: ctx.H.G(), N }));
   }
-  return g.baseNames.get(st.naming);
+  return g.baseNames.get(nm);
 }
 
 const slotColor = (c) => {
@@ -83,7 +88,7 @@ const describeInfo = () => {
   const B = ctx?.H.backends[0], b = B?.statusBody;
   return b && b.describe === true && B.up !== false ? { B, groups: Math.min(8, b.maxDescribeGroups ?? 8), texts: Math.min(4, b.maxDescribeTexts ?? 4) } : null;
 };
-const llmOn = () => ctx.isExpert() && st.on && st.llm && !!describeInfo();
+const llmOn = () => ctx.isExpert() && st.on && st.naming === 'llm' && !!describeInfo();
 const nameKey = (g) => [ctx.H.embedder?.() ?? '', g.method, g.k, Array.from(g.label).join(',')].join('|');
 
 function scheduleDescribe() {
@@ -136,9 +141,11 @@ function renderLegend() {
 // Re-render only when something the legend shows changed.
 function refresh() {
   const g = currentGroups();
-  const sig = g ? [ctx.H.pool()?.samples.length, st.method, st.k, st.naming, st.llm, Array.from(g.label).join('')].join('|') : '';
+  const sig = g ? [ctx.H.pool()?.samples.length, st.method, st.k, namingNow(), Array.from(g.label).join('')].join('|') : '';
   if (sig === lastSig && (!g || !legend.hidden)) return;
   lastSig = sig;
+  const avail = !!describeInfo();
+  if (avail !== lastAvail) { lastAvail = avail; ctx.rerender(); }   // the first Names option follows the GPU server
   renderLegend();
   scheduleDescribe();
 }
@@ -156,8 +163,8 @@ function render() {
         <input type="number" id="g-k" data-f="g-k" min="${K_MIN}" max="${K_MAX}" value="${st.k}" aria-labelledby="g-k-lab"${dis}>
         <button type="button" class="btn icon" data-f="g-plus" aria-label="More groups"${dis}>+</button>
       </div></div>
-    <div class="x-row"><span class="x-lab">Names${q('gnames', 'What do the names show?')}</span>${seg('naming', NAMINGS, st.naming)}</div>
-    ${describeInfo() ? `<label class="toggle"><input type="checkbox" data-f="g-llm"${st.llm ? ' checked' : ''}${dis}><span>Described by the language model${q('describe', 'What does describing groups do?')}</span></label>` : ''}`;
+    <div class="x-row"><span class="x-lab">Names${q('gnames', 'What do the names show?')}</span><select class="x-select" data-f="g-naming" aria-label="Names"${dis}>${NAMINGS.map((o) => `<option value="${o.id}"${o.id === namingNow() ? ' selected' : ''}${o.id === 'llm' && !describeInfo() ? ' disabled title="Needs the GPU server, which is not available now"' : ''}>${o.label}</option>`).join('')}</select></div>
+    ${st.naming === 'llm' && !describeInfo() ? '<p class="x-note">Descriptions by the language model need the GPU server, which is not available now. Numbers are shown.</p>' : ''}`;
 }
 
 /** Turn Groups off (the inclusion-probability coloring was turned on). */
@@ -183,10 +190,9 @@ function onMenu(e) {
   if (!f?.startsWith('g-')) return;
   if (e.type === 'change') {
     if (f === 'g-on') setState({ on: e.target.checked });
-    else if (f === 'g-llm') setState({ llm: e.target.checked });
     else if (f === 'g-k') setState({ k: e.target.value });
     else if (f.startsWith('g-method-')) setState({ method: f.slice(9) });
-    else if (f.startsWith('g-naming-')) setState({ naming: f.slice(9) });
+    else if (f === 'g-naming') setState({ naming: e.target.value });
   } else if (e.type === 'click') {
     if (f === 'g-minus') setState({ k: st.k - 1 });
     else if (f === 'g-plus') setState({ k: st.k + 1 });
@@ -201,11 +207,6 @@ export function initGroups(c) {
     title: 'Groups',
     body: `<p>Groups only color the completions in the plot and on the cards. They never affect the subset.</p>
       <p>Method, number and names each have their own help.</p>`,
-  };
-  EXPLAIN.describe = {
-    title: 'Described by the language model',
-    body: `<p>The GPU server's language model reads a few completions from each group and writes a short name for it. The names are a reading aid and do not affect the selection.</p>
-      <p>Until a name arrives, and when the model gives none or the request fails, a group keeps a numbered name.</p>`,
   };
   legend = document.createElement('div');
   legend.id = 'x-legend';

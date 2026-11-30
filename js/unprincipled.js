@@ -1,12 +1,11 @@
-// Expert section "Not super principled": options the upstream page left out because he cannot defend them. They are kept here, marked
-// as such. The section holds only state and controls. main.js reads the state through xopt() (expert.js) at a few `// expert:` hooks:
-//   recompute()   the weight override (kernelFamily, weightScale), the drawn lengths and point radii, the open cone and the fixed axes,
+// Expert section "Sampling and display": the weight, vector length, cone, axes and T options of the expert panel. The section holds only state and controls. main.js reads the state through xopt() (expert.js) at a few `// expert:` hooks:
+//   recompute()   the weight override (kernelFamily, weightScale), the drawn lengths, the open cone and the fixed axes,
 //   setMode()     one T or one T per picking mode (xModeT),
-//   plots         per-point radius, unit positions, no drawn volume while the cone is open.
+//   plots         no drawn volume while the cone is open.
 // hooks used from main (ctx.H): weights(), ctrl.apply({ mode, T, K, Tprime, target }), ctrl.tp(), recompute(newDraw).
 
 import { EXPLAIN } from './explain.js';
-import { NP_NOTE, NP_DEFAULTS, npIsDefault, kernelFamily, drawnFamily, modeT, presetNote, PRESETS, matchPreset } from './expert-lib.js';
+import { NP_DEFAULTS, npIsDefault, kernelFamily, modeT, presetNote, PRESETS, matchPreset } from './expert-lib.js';
 
 let st = { ...NP_DEFAULTS };
 let ctx = null, Tby = null, lastPreset = null, lastSig = '';
@@ -39,17 +38,12 @@ function render() {
   const match = matchPreset({ mode: w.mode, Tprime: tp, K: w.K, T: w.T, weight: w.target === 'global' ? fam : 'target' });
   const note = presetNote({ match, last: lastPreset, now: { mode: w.mode, T: w.T, K: w.K, tp, weight: w.target === 'global' ? fam : 'target', len: st.len, lock: true } });
   const other = w.mode === 'map' ? 'sample' : 'map', Tother = Tby?.[other] ?? w.T;
-  const unitDrawn = drawnFamily(st, w.mode) === 'unit';
-  return `<p class="x-note">${NP_NOTE}</p>
-    <div class="x-row"><span class="x-lab">Paper settings${q('np-preset', 'What do the paper settings do?')}</span>${seg('Paper settings', [{ id: 'map', f: 'preset-map', label: PRESETS.map.label }, { id: 'samp', f: 'preset-samp', label: PRESETS.samp.label }], match)}${note ? `<span class="x-note">${esc(note)}</span>` : ''}</div>
+  return `<div class="x-row"><span class="x-lab">Paper settings${q('np-preset', 'What do the paper settings do?')}</span>${seg('Paper settings', [{ id: 'map', f: 'preset-map', label: PRESETS.map.label }, { id: 'samp', f: 'preset-samp', label: PRESETS.samp.label }], match)}${note ? `<span class="x-note">${esc(note)}</span>` : ''}</div>
     <div class="x-row"><span class="x-lab">Paper T for ${w.mode === 'map' ? 'Most likely' : 'Sample'}${q('np-paperT', 'What are the paper T values?')}</span><div class="x-ticks">${ticks.map((t) => `<button type="button" class="x-tick" data-f="np-T-${t}" aria-pressed="${Math.abs(t - w.T) <= 1e-6 * t}">${t}</button>`).join('')}</div></div>
     ${toggle('np-shared', 'Same T for both picking modes', 'np-shared', 'What does one T for both modes do?', st.sharedT)}
     ${st.sharedT ? '' : `<p class="x-note">T is <span class="x-num">${fmtT(w.T)}</span> for ${w.mode === 'map' ? 'Most likely' : 'Sample'} and <span class="x-num">${fmtT(Tother)}</span> for ${other === 'map' ? 'Most likely' : 'Sample'}.</p>`}
     ${sel('np-weight', 'DPP weight', 'np-weight', 'What does the DPP weight override do?', [['follow', 'Follows mode and target'], ['quality', 'Quality, κ'], ['importance', 'Importance, κ / q'], ['unit', 'Unit, 1']], st.weight)}
     ${sel('np-len', 'Vector length', 'np-len', 'What does the vector length do?', [['follow', 'Follows the weight (√κ unless overridden)'], ['quality', 'Quality, √κ'], ['importance', 'Importance, √(κ / q)'], ['unit', 'Unit length']], st.len)}
-    ${toggle('np-size', 'Point size shows quality', 'np-size', 'What does point size do?', st.sizeQ)}
-    ${toggle('np-ghost', 'Show unit positions', 'np-ghost', 'What are the faint dots?', st.ghost, unitDrawn)}
-    ${unitDrawn ? '<p class="x-note">Points are already at unit length, so there is nothing to compare.</p>' : ''}
     ${toggle('np-cone', 'Open the cone', 'np-cone', 'What does opening the cone do?', st.cone, w.dims === 1)}
     ${w.dims === 1 ? '<p class="x-note">The cone opens from 2-D on. Spectrum sets the dimensions.</p>' : ''}
     <div class="x-row"><span class="x-lab">Axes${q('np-axes', 'What do the axes options do?')}</span>${seg('Axes', [{ id: 'fit', f: 'axes-fit', label: 'Fitted at first draw' }, { id: 'fixed', f: 'axes-fixed', label: 'Principal axes' }], st.axes)}</div>
@@ -83,14 +77,12 @@ function onMenu(e) {
   else if (change && f === 'np-shared') setState({ sharedT: e.target.checked }, { redraw: false });
   else if (change && f === 'np-weight') setState({ weight: e.target.value }, { newDraw: true });
   else if (change && f === 'np-len') setState({ len: e.target.value });
-  else if (change && f === 'np-size') setState({ sizeQ: e.target.checked });
-  else if (change && f === 'np-ghost') setState({ ghost: e.target.checked });
   else if (change && f === 'np-cone') setState({ cone: e.target.checked });
 }
 
-export const principledSection = { id: 'unprincipled', title: 'Not super principled', render, on: onMenu };
+export const principledSection = { id: 'unprincipled', title: 'Sampling and display', render, on: onMenu };
 
-// ---------------------------------------------------------------- notes next to his controls
+// ---------------------------------------------------------------- notes next to the weight and target controls
 let modeNote = null, targetNote = null;
 const WORD = { quality: 'quality', importance: 'importance', unit: 'unit' };
 function syncNotes() {
@@ -124,13 +116,11 @@ export function initUnprincipled(c) {
     <p>A choice other than Follows replaces the weight that picks the subset in the current mode. The similarity matrices show the weights in use. The pool fit under the plot is still computed for the default weights and still describes the target of the Settings.</p>`);
   EXPLAIN['np-len'] = np('Vector length', `<p>How long each arrow is drawn. It changes the picture, never the selection. <b>Follows the weight</b> is locked to the DPP weight: $\\sqrt{\\kappa}$ unless the DPP weight is overridden, so the drawn box is the one the kernel scores in Most likely. <b>Quality</b> draws $\\sqrt{\\kappa(y)}$ and <b>Importance</b> draws $\\sqrt{\\kappa(y)/q(y)}$, each relative to the largest. <b>Unit length</b> draws every arrow at length 1, showing directions only.</p>
     <p>When the drawn length is not the kernel's weight, the line under the plot says which arrows the volume belongs to.</p>`);
-  EXPLAIN['np-size'] = np('Point size shows quality', `<p>Shows quality as the radius of each point: proportional to $\\sqrt{\\kappa(y)}$ relative to the likeliest completion, with a floor of 35% so every point stays visible. It does not change the arrow lengths. With Vector length set to Unit length the radius is then the only sign of quality.</p>`);
-  EXPLAIN['np-ghost'] = np('Unit positions', `<p>The faint dots mark each completion's direction at unit length, where it sits with no length scaling. The solid points are the same completions at the chosen vector length. A faint dot is drawn only where it differs from its solid point.</p>`);
   EXPLAIN['np-cone'] = np('Open the cone', `<p>The completions of one prompt have embeddings pointing in nearly the same direction, so the points sit in a narrow cone around their mean direction. Opening the cone stretches every direction perpendicular to that mean by a factor $s$ and leaves the mean direction alone. $s$ is the ratio of the points' spread along the mean direction to their spread across it, between 1 and 4.</p>
     <p>The stretch is one linear map, so every volume is multiplied by $s^2$ in 3-D (by $s$ in 2-D) and ratios between volumes are unchanged. The kernel and the selection are unchanged. The box is not drawn while the cone is open.</p>`);
   EXPLAIN['np-axes'] = np('Axes', `<p>The default page sets the axes once per pool, when the points are first drawn, and never turns them afterwards. <b>Fitted at first draw</b> is its choice for $K \\le 3$: the first $K$ axes span the arrows selected at that moment, so the box is exactly their volume (for a later selection it is the volume's shadow on these axes).</p>
     <p><b>Principal axes</b> uses plain uncentered principal axes of the pool for every $K$. Neither choice moves the cloud when the selection, picking mode, $T$ or $K$ change. Switching between them frames the plot again.</p>`);
-  // Notes beside his own controls, shown while the weight is overridden.
+  // Notes beside the picking mode and target controls, shown while the weight is overridden.
   const row = document.querySelector('.step-2 .mode-row');
   modeNote = document.createElement('p');
   modeNote.className = 'x-wt-note';
@@ -140,7 +130,7 @@ export function initUnprincipled(c) {
   targetNote.className = 'x-wt-note';
   targetNote.id = 'x-target-note';
   targetNote.hidden = true;
-  document.getElementById('target')?.closest('.mode-row')?.after(targetNote);   // upstream moved Target to its own row under the mode
+  document.getElementById('target')?.closest('.mode-row')?.after(targetNote);   // Target has its own row under the mode
   ctx.onSelection(refresh);
   ctx.onPool(() => { lastSig = ''; });
   ctx.onOff(() => {

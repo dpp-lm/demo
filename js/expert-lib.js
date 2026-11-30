@@ -245,13 +245,10 @@ export function treeOf(G, N) {
 }
 
 
-// ---------- "Not super principled": options the default page leaves out ----------
+// ---------- "Sampling and display": sampling and display options of the expert panel ----------
 
-/** The note under the section title and at the end of each option's "?" text. */
-export const NP_NOTE = 'Options the default page leaves out because they have no principled justification. The paper does not use them.';
-
-/** Defaults of the section. `weight` and `len` are 'follow' or a family; `axes` is 'fit' (his default: fitted once to the first selection) or 'fixed' (principal axes). */
-export const NP_DEFAULTS = { sharedT: true, weight: 'follow', len: 'follow', sizeQ: false, ghost: false, cone: false, axes: 'fit' };
+/** Defaults of the section. `weight` and `len` are 'follow' or a family; `axes` is 'fit' (the default page: fitted once to the first selection) or 'fixed' (principal axes). */
+export const NP_DEFAULTS = { sharedT: true, weight: 'follow', len: 'follow', cone: false, axes: 'fit' };
 export const WEIGHT_FAMILIES = ['quality', 'importance', 'unit'];
 export const FAMILY_NAME = { quality: 'Quality', importance: 'Importance', unit: 'Unit' };
 
@@ -279,12 +276,6 @@ export function lengthsFrom(fam, lk, lw) {
   if (fam === 'unit') return lk.map(() => 1);
   const ls = weightScale(fam, lk, lw), m = Math.max(...ls);
   return ls.map((s) => Math.exp(0.5 * (s - m)));
-}
-
-/** Point radius factors 0.35 + 0.65 √κ/max √κ, so the least likely point stays visible. */
-export function pointRadii(lk) {
-  const m = Math.max(...lk);
-  return lk.map((s) => 0.35 + 0.65 * Math.exp(0.5 * (s - m)));
 }
 
 const ARROWS = { quality: '√κ arrows', importance: '√(κ/q) arrows', unit: 'unit-length arrows' };

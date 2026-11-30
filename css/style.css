@@ -24,7 +24,6 @@
   --point: #4a4d52;        /* completions that are not selected */
   --ramp-lo: #c2bfb7;      /* unlikely completions */
   --ramp-hi: #2a2c2f;      /* likely completions */
-  --ghost: #c9c6bd;
   --grid: #e8e5de;
   --field: #ffffff;        /* text fields and selects */
   --raise: #ffffff;        /* the pressed segment of a switch, a pressed step button */
@@ -73,7 +72,6 @@
     --point: #e2e1dc;
     --ramp-lo: #6f737b;
     --ramp-hi: #ecebe7;
-    --ghost: #4b4e55;
     --grid: #2c2e32;
     --field: #131415;
     --raise: #34373b;
@@ -117,7 +115,6 @@
   --point: #e2e1dc;
   --ramp-lo: #6f737b;
   --ramp-hi: #ecebe7;
-  --ghost: #4b4e55;
   --grid: #2c2e32;
   --field: #131415;
   --raise: #34373b;
@@ -220,7 +217,8 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 .chip:hover { color: var(--text); background: var(--btn-hover); }
 .chipmenu { position: relative; }
 .chipmenu summary { list-style: none; white-space: nowrap; }
-summary.chip { max-width: none; overflow: hidden; text-overflow: ellipsis; display: block; }
+summary.chip { max-width: none; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+summary.chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-row .chipmenu { min-width: 0; }
 /* The settings pill has a fixed width (text ellipsised), so it never crowds the send button. */
 .comp-row #adv { flex: 0 1 170px; width: 170px; }
@@ -241,7 +239,8 @@ summary.chip { max-width: none; overflow: hidden; text-overflow: ellipsis; displ
 #model, #embedder, #target { font: 13px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--border); border-radius: 4px; padding: 5px 6px; width: 100%; }
 .cache-row button.link { font-size: 12px; color: var(--text-2); }
 .menu-note { grid-column: 1 / -1; margin: 0 0 2px; font: 12px var(--sans); color: var(--muted); }
-.chip::after { content: " ▾"; font-size: 10px; color: var(--muted); }
+.chip::after { content: ""; flex: none; margin-top: 2px; width: 12px; height: 12px; background: currentColor; color: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transform: rotate(90deg); transition: transform .15s; }
+[open] > summary.chip::after { transform: rotate(-90deg); }
 .sendbtn { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--ink-fg); cursor: pointer; padding: 0; transition: opacity .15s, filter .15s; }
 .sendbtn:hover { filter: brightness(.94); }
 .sendbtn:disabled { opacity: .35; cursor: default; filter: none; }
@@ -315,7 +314,9 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 .stage-bar { border-top: 1px solid var(--border); padding-block: 5px; }
 .stage-foot { border-top: 1px solid var(--border); justify-content: space-between; }
 .note { color: var(--muted); font-size: 12px; }
-.stage-hint { position: absolute; left: 12px; bottom: 12px; z-index: 5; margin: 0; max-width: calc(100% - 24px); font: 12.5px var(--sans); color: var(--muted); pointer-events: none; text-wrap: balance; }
+.hint-block { position: absolute; left: 12px; bottom: 12px; z-index: 5; max-width: calc(100% - 24px); pointer-events: none; }
+.stage-hint { margin: 0; font: 12.5px var(--sans); color: var(--muted); text-wrap: balance; }
+.stage-hint[hidden] { display: none; }
 .stage-bar .note { flex: 1; min-width: 0; }
 .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
 .toggle input { accent-color: var(--ink); margin: 0; }
@@ -337,9 +338,11 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 
 /* View menu on the plot toolbar */
 .viewmenu { position: relative; margin-left: auto; }
-.viewmenu summary { list-style: none; cursor: pointer; font-size: 12.5px; color: var(--text-2); padding: 3px 10px; border-radius: 4px; border: 1px solid transparent; }
+.viewmenu summary { list-style: none; cursor: pointer; font-size: 12.5px; color: var(--text-2); padding: 3px 10px; border-radius: 4px; border: 1px solid var(--border); }
 .viewmenu summary::-webkit-details-marker { display: none; }
-.viewmenu summary::after { content: " ▾"; color: var(--muted); font-size: 10px; }
+.viewmenu summary { display: inline-flex; align-items: center; gap: 6px; }
+.viewmenu summary::after { content: ""; flex: none; width: 12px; height: 12px; background: currentColor; color: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transform: rotate(-90deg); transition: transform .15s; }
+.viewmenu[open] summary::after { transform: rotate(90deg); }
 .viewmenu summary:hover, .viewmenu[open] summary { border-color: var(--btn-line); background: var(--surface); }
 .viewmenu .menu-field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .viewmenu .menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-pop); white-space: nowrap; }
@@ -560,7 +563,9 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
   .stage { position: fixed; inset: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; z-index: 1; }
   .plot-wrap { position: absolute; inset: 0; padding: 0; }
   .plot-box { height: 100%; }
-  .stage-hint { left: calc(var(--ctl-w) + 12px); bottom: calc(var(--bar-h, 40px) + 12px); max-width: calc(100% - var(--ctl-w) - var(--rail-w) - 24px); }
+  /* left edge of the dock; JS (placeHint) adds .beside when the dock reaches down to it and the block moves right of the dock */
+  .hint-block { position: fixed; left: 16px; bottom: calc(var(--bar-h, 40px) + 12px); max-width: min(36rem, calc(100vw - var(--rail-w) - 48px)); }
+  .hint-block.beside { left: calc(var(--ctl-w) + 12px); max-width: calc(100vw - var(--ctl-w) - var(--rail-w) - 24px); }
   .plot { height: 100%; min-height: 0; }
   .stage-msg.over { background: var(--veil); }
   .stage-msg.error { box-shadow: none; }
@@ -670,8 +675,9 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
 .all-list { margin-top: 18px; }
 .all-list > summary { list-style: none; cursor: pointer; }
 .all-list > summary::-webkit-details-marker { display: none; }
-.all-list > summary h2::before { content: "▸ "; font-size: .7em; vertical-align: .12em; color: var(--muted); }
-.all-list[open] > summary h2::before { content: "▾ "; }
+.all-list > summary h2 { display: flex; align-items: center; gap: 6px; }
+.all-list > summary h2::before { content: ""; flex: none; margin-top: 4px; width: 13px; height: 13px; background: currentColor; color: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transition: transform .15s; }
+.all-list[open] > summary h2::before { transform: rotate(90deg); }
 .all-list > summary:hover h2 { color: var(--text-2); }
 .all-list[open] > summary { margin-bottom: 10px; }
 #all-cards .card { padding: 9px 12px 8px; }
@@ -707,21 +713,17 @@ html.booting .shell { visibility: hidden; }
 @media (max-width: 900px) { html { scrollbar-gutter: stable; } }
 .rail { scrollbar-gutter: stable; }
 
-/* Theme button: the site's (css/site.css, .theme-btn). It is the last item of the header links. */
-.theme-btn {
-  flex: none; font: inherit; font-size: 13px;
-  color: var(--text-2); background: transparent;
-  border: 1px solid var(--btn-line); border-radius: 999px;
-  padding: 0.2rem 0.7rem; cursor: pointer;
+/* Theme button: one icon button in the top right of the plot (same look as the rail buttons). Narrow layouts: in the plot box corner. */
+.theme-btn { position: absolute; top: 8px; right: 8px; z-index: 6; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--surface); border: 1px solid var(--btn-line); color: var(--text-2); cursor: pointer; }
+.theme-btn:hover { background: var(--surface-2); }
+.theme-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (pointer: coarse) { .theme-btn { width: 44px; height: 44px; } }
+@media (min-width: 901px) {
+  :root { --theme-r: calc(var(--rail-w) + 12px); }
+  html.rail-closed { --theme-r: 50px; }   /* left of the Show panel button */
+  .theme-btn { position: fixed; top: 14px; right: var(--theme-r); z-index: 30; }
 }
-.theme-btn:hover { color: var(--text); background: var(--surface-2); }
-@media (pointer: coarse) { .theme-btn { min-height: 36px; } }
-/* With the title beside the links, the theme button hangs under Feedback on a row of its own and adds nothing to the
-   links column's width, so the title keeps its two lines. */
-@media (min-width: 761px) {
-  .brand .links { position: relative; padding-bottom: 30px; }
-  .brand .links .theme-btn { position: absolute; right: 0; bottom: 0; white-space: nowrap; }
-}
+@media (pointer: coarse) and (min-width: 901px) { html.rail-closed { --theme-r: 66px; } }
 
 /* The Selected subset rail can be hidden on wide screens; the plot already fills the window behind it. */
 .rail-btn { display: none; }
@@ -736,3 +738,7 @@ html.booting .shell { visibility: hidden; }
   html.rail-closed .rail { display: none; }
 }
 @media (pointer: coarse) and (min-width: 901px) { .rail-btn { width: 44px; height: 44px; } }
+
+/* one chevron for every disclosure marker (the same path as the project page) */
+:root { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 2 L8 6 L4 10' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+@media (prefers-reduced-motion: reduce) { .chip::after, .viewmenu summary::after, .all-list > summary h2::before, .xsec > summary::before { transition: none !important; } }

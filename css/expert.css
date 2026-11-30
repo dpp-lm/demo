@@ -13,11 +13,11 @@ label.expert-switch input[type=checkbox]:focus-visible { outline: 2px solid var(
 .xpanel[hidden] { display: none; }
 .xpanel > h2 { font-size: 17px; font-weight: 600; margin-bottom: 2px; }
 .xsec { border-top: 1px solid var(--border); }
-.xsec > summary { display: block; list-style: none; cursor: pointer; padding: 8px 2px; border-radius: 4px; font: 500 13px var(--sans); color: var(--text); }
+.xsec > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; padding: 8px 2px; border-radius: 4px; font: 500 13px var(--sans); color: var(--text); }
 .xsec > summary::-webkit-details-marker { display: none; }
 .xsec > summary:hover { background: var(--surface-2); }
-.xsec > summary::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--muted); font-size: 10px; }
-.xsec[open] > summary::before { content: "▾"; }
+.xsec > summary::before { content: ""; flex: none; margin-top: 3px; width: 13px; height: 13px; background: currentColor; color: var(--muted); -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; transition: transform .15s; }
+.xsec[open] > summary::before { transform: rotate(90deg); }
 .xsec-body { padding: 2px 2px 10px 1.1em; display: flex; flex-direction: column; gap: 8px; }
 .x-note { margin: 0; font: 12.5px/1.4 var(--sans); color: var(--text-2); }
 .x-select { font: 13px var(--sans); color: var(--text); background: var(--field); border: 1px solid var(--border); border-radius: 4px; padding: 5px 6px; width: 100%; min-width: 0; }
@@ -48,14 +48,14 @@ input:disabled + span, .btn:disabled { opacity: .45; cursor: default; }
 .x-chip-note { color: var(--muted); }
 @media (min-width: 901px) {
   /* over the open part of the plot, along its top, clear of the controls and the rail */
-  .x-legend { position: fixed; z-index: 28; top: 14px; left: calc(var(--ctl-w) + 16px); right: calc(var(--rail-w) + 16px); padding: 6px 10px; background: var(--veil); border-radius: var(--r); width: fit-content; max-width: calc(100vw - var(--ctl-w) - var(--rail-w) - 32px); }
+  .x-legend { position: fixed; z-index: 28; top: 14px; left: calc(var(--ctl-w) + 16px); right: calc(var(--theme-r) + 36px); padding: 6px 10px; background: var(--veil); border-radius: var(--r); width: fit-content; max-width: calc(100vw - var(--ctl-w) - var(--theme-r) - 52px); }
 }
 @media (max-width: 900px) {
   .x-legend { padding: 8px 12px 10px; border-top: 1px solid var(--border); }
 }
 
 /* ---------- similarity matrices: the Matrices button and the panel ---------- */
-.matbtn { font: 12.5px var(--sans); color: var(--text-2); background: none; padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.matbtn { font: 12.5px var(--sans); color: var(--text-2); background: none; padding: 3px 10px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .matbtn:hover, .matbtn.on { border-color: var(--btn-line); background: var(--surface); }
 @media (min-width: 901px) { .drawer .matbtn { order: 3; } }
 @media (max-width: 760px) { .stage-foot .matbtn { grid-column: 2; justify-self: end; } }
@@ -121,7 +121,7 @@ input:disabled + span, .btn:disabled { opacity: .45; cursor: default; }
 @media (min-width: 901px) { .matpanel { max-height: min(calc(100vh - var(--bar-h, 40px) - 100px), 62vh); } }
 .mp-hover { min-height: 3.4em; }
 
-/* ---------- "Not super principled" section and the printed submatrix ---------- */
+/* ---------- "Sampling and display" section and the printed submatrix ---------- */
 .x-ticks { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .x-tick { border: 1px solid var(--btn-line); background: none; border-radius: 10px; padding: 0 7px; font: 12px var(--sans); color: var(--text-2); cursor: pointer; font-variant-numeric: tabular-nums; }
 .x-tick:hover { background: var(--surface-2); }

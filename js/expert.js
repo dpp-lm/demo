@@ -40,7 +40,7 @@ export const selectionChanged = () => { matricesRefresh(); inclusionRefresh(); i
 /** The theme changed: drop the cached colors of the colorings and the similarity matrices (main.js then redraws the plots and the cards). */
 export const themeChanged = () => { inclusionRecolor(); groupsRecolor(); matricesRefresh(true); };
 export const pointColors = () => inclusionColors() ?? (on ? groupColors() : null);
-/** The "Not super principled" options while the switch is on, else null (the default page). */
+/** The "Sampling and display" options while the switch is on, else null (the default page). */
 export const xopt = () => (on ? npState() : null);
 /** T of the picking mode `to` after leaving `from`: one T unless the switch is on and each mode keeps its own. */
 export const xModeT = (from, to, T) => (on ? npModeT(from, to, T) : T);
@@ -166,19 +166,14 @@ function setOn(v, { save = true } = {}) {
 
 export function initExpert(hooks) {
   H = hooks;
-  EXPLAIN.expert = {
-    title: 'Expert tools',
-    body: `<p>Extra controls for people who know the paper. A panel under the prompt and subset controls groups the completions and has the options the default page leaves out. The similarity matrices get extra options in their own panel. Extra models and embeddings the GPU server offers appear in Settings.</p>
-      <p>Turning the switch off puts every setting back to the default page.</p>`,
-  };
   EXPLAIN.gmethod = { title: 'Grouping method', body: '<p>How the completions are split into groups. All methods use only the similarity between completions.</p><ul><li><b>Tree</b> cuts the average-linkage tree on $1 - \\cos$, the one that orders the similarity matrices.</li><li><b>Far apart</b> uses complete linkage: no group holds two completions farther apart than the height at which it formed.</li><li><b>Average</b> uses average linkage, which balances that with group size.</li><li><b>k-means</b> builds compact groups around centers, so an isolated completion can join the nearest group.</li></ul>' };
   EXPLAIN.gcount = { title: 'Number of groups', body: '<p>How many groups the completions are cut into, from 2 to 8. Groups are numbered from the largest. Tree, Far apart and Average can return fewer when the completions do not split that far.</p>' };
-  EXPLAIN.gnames = { title: 'Group names', body: '<p>What the legend calls each group. <b>Numbers</b> are Group 1, 2, and so on. <b>Keywords</b> picks the word that is most common in the group and rare outside it. <b>Typical member</b> shows the start of the completion most similar to the rest of the group.</p>' };
+  EXPLAIN.gnames = { title: 'Group names', body: '<p>What the legend calls each group. <b>Described by the language model</b>: the GPU server\'s language model reads a few completions from each group and writes a short name for it. It is the default. Until a name arrives, and when the model gives none, the request fails or the GPU server is not available, the groups are numbered. The names do not affect the selection. <b>Numbers</b> are Group 1, 2, and so on. <b>Keywords</b> picks the word that is most common in the group and rare outside it. <b>Typical member</b> shows the start of the completion most similar to the rest of the group.</p>' };
   const anchor = document.querySelector('.drawer-body > .stage-bar');   // the bar that holds View
   const bar = document.createElement('span');
   bar.className = 'expert-bar';
   bar.innerHTML = `<button type="button" class="matbtn" id="xgo" hidden>Expert</button>
-    <label class="toggle expert-switch"><input type="checkbox" id="expert-toggle" role="switch"><span>Expert tools<button type="button" class="xbtn" data-x="expert" aria-label="What are the expert tools?">?</button></span></label>`;
+    <label class="toggle expert-switch"><input type="checkbox" id="expert-toggle" role="switch"><span>Expert tools</span></label>`;
   anchor.after(bar);
   const panel = document.createElement('section');
   panel.id = 'xpanel';

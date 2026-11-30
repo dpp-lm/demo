@@ -8,7 +8,7 @@ import { splitTwoLines } from './labels-lib.js';
 import { initExplainers } from './explain.js';
 import { authEnabled, getAuth, signIn, signOut, finishSignIn } from './hfauth.js';
 import { initExpert, noteStatus, queueWatch, poolChanged, selectionChanged, pointColors, panelBottom, xopt, xModeT, themeChanged } from './expert.js';   // expert:
-import { kernelFamily, drawnFamily, weightScale, lengthsFrom, pointRadii, volumeSuffix } from './expert-lib.js';   // expert:
+import { kernelFamily, drawnFamily, weightScale, lengthsFrom, volumeSuffix } from './expert-lib.js';   // expert:
 
 const $ = (s) => document.querySelector(s);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -265,7 +265,7 @@ function recompute({ newDraw = true } = {}) {
   const lk = logKappa();
   const lw = lk.map((x, i) => x - S.logq[i]);
   // Most likely scores sets by Π κ · det G_S; Sample draws from the K-DPP with the importance weights.
-  // expert: "Not super principled" can replace the weight that picks the subset (not the pool-fit computation below).
+  // expert: "Sampling and display" can replace the weight that picks the subset (not the pool-fit computation below).
   const ov = xopt()?.weight ?? 'follow';
   const scale = ov !== 'follow' ? weightScale(ov, lk, lw) : S.mode === 'map' ? lk : lw;
   S.scale = scale; S.ov = ov;
@@ -285,10 +285,9 @@ function recompute({ newDraw = true } = {}) {
   // Drawn length of each point: √κ (its quality under the target) relative to the largest, in both
   // modes. The importance weights Sample uses only correct for how the pool was drawn; they are not a
   // property of the completion, so the points do not move when the mode changes.
-  // expert: Vector length and Point size choose another family (default: √κ).
+  // expert: Vector length chooses another family (default: √κ).
   const xo = xopt();
   S.c = lengthsFrom(xo ? drawnFamily(xo, S.mode) : 'quality', lk, lw);
-  S.rs = xo?.sizeQ ? pointRadii(lk) : null;
   // The axes are set once per pool (and per 1-D/2-D/3-D choice), when the points are first drawn, and
   // then left alone: the selection, the mode, T and K never turn them. Only the visitor does, with
   // "Fit axes to selection" (fitAxes).
@@ -604,7 +603,6 @@ class Plot2D {
     this.gGrid = svg.append('g').attr('mask', 'url(#grid-mask)');
     this.gOrigin = svg.append('g');
     this.gOrigin.append('path').attr('stroke', css('--muted')).attr('stroke-width', 1);
-    this.gGhost = svg.append('g');   // expert: unit positions
     this.gPara = svg.append('g');
     // Arrowhead for the selected vectors, drawn at the tip in the line's own colour.
     defs.append('marker').attr('id', 'arrowhead').attr('viewBox', '0 0 10 10').attr('refX', 9).attr('refY', 5)
@@ -670,14 +668,13 @@ class Plot2D {
     const posD = idx.map((i) => (dims === 1 ? [this.dataXY(i, S.c[i])[0], this.dataXY(i, 1)[1]] : this.dataXY(i, S.c[i])));
     const vol = dims === 2 && S.sel.length === 2 && axesFitSel() && !coneOpen();   // expert: no box while the cone is open
     const volD = vol ? parallelotope([0, 0], S.sel.map((i) => posD[i])) : { faces: [], corners: [] };
-    const ghostD = xopt()?.ghost ? idx.map((i) => this.dataXY(i, 1)) : [];   // expert: unit positions
-    if (!this.bx) this.fit([...posD, ...ghostD, ...volD.corners.map((c) => c.p)]);   // framed once, when first drawn
-    Object.assign(this, { posD, volD, ghostD, sel });
+    if (!this.bx) this.fit([...posD, ...volD.corners.map((c) => c.p)]);   // framed once, when first drawn
+    Object.assign(this, { posD, volD, sel });
     this.draw(true);
   }
   // Draw with the current pan and zoom: animated after a data change, at once while panning or zooming.
   draw(animate) {
-    const { posD, volD, ghostD, sel } = this, dims = S.dims, H = this.H, N = posD.length, idx = d3.range(N);
+    const { posD, volD, sel } = this, dims = S.dims, H = this.H, N = posD.length, idx = d3.range(N);
     this.x = this.zt.rescaleX(this.bx); this.y = this.zt.rescaleY(this.by);
     const px = (q) => [this.x(q[0]), this.y(q[1])];
     this.pos = posD.map(px);
@@ -699,14 +696,11 @@ class Plot2D {
       .attr('fill', css('--text')).attr('fill-opacity', 0.04)
       .attr('stroke', css('--text-2')).attr('stroke-opacity', 0.7).attr('stroke-width', 1).attr('stroke-linejoin', 'round'))
       .attr('d', face);
-    const gp = ghostD.map(px), gi = idx.filter((i) => ghostD.length && Math.hypot(gp[i][0] - this.pos[i][0], gp[i][1] - this.pos[i][1]) > 2);   // expert: only where it differs from the point
-    go(this.gGhost.selectAll('circle').data(gi, (i) => i).join('circle').attr('r', 1.6).attr('fill', css('--ghost')).attr('opacity', 0.8))
-      .attr('cx', (i) => gp[i][0]).attr('cy', (i) => gp[i][1]);
     const xc = pointColors();   // expert: group colors, selected points larger with an outline
     go(this.gDot.selectAll('circle').data(idx).join('circle')
       .attr('fill', (i) => (xc ? (sel.has(i) ? xc.selColor(i) : xc.color(i)) : sel.has(i) ? css('--accent') : css('--point')))
       .attr('stroke', (i) => (xc && sel.has(i) ? css('--text') : css('--surface'))).attr('stroke-width', (i) => (xc && sel.has(i) ? 1.4 : 0.75))
-      .attr('r', (i) => (xc ? (sel.has(i) ? 3.6 : 2.6) : 1.6) * (S.rs ? S.rs[i] : 1))   // expert: S.rs, point size shows quality
+      .attr('r', (i) => (xc ? (sel.has(i) ? 3.6 : 2.6) : 1.6))
       .sort((a, b) => sel.has(a) - sel.has(b)))
       .attr('cx', (i) => this.pos[i][0]).attr('cy', (i) => this.pos[i][1]);
     if (!animate) renderLabels(false);   // at once while panning or zooming, never trailing
@@ -758,7 +752,7 @@ const plot = {
       }
       this.p3.update({
         coords: S.proj.shown ?? S.proj.coords, c: S.c, sel: S.sel, fitted: S.proj.fitted, exact: axesFitSel(),
-        rs: S.rs, ghost: !!xopt()?.ghost, volume: !coneOpen(), ghostColor: css('--ghost'), gridMix: parseFloat(css('--grid-mix')) || 0.3, pointFade: parseFloat(css('--point-fade')) || 0.6,   // expert:
+        volume: !coneOpen(), gridMix: parseFloat(css('--grid-mix')) || 0.3, pointFade: parseFloat(css('--point-fade')) || 0.6,   // expert:
         ...colorHooks(), accent: css('--accent'), text: css('--text-2'), muted: css('--muted'), bg: css(wide.matches ? '--bg' : '--surface'),   // the plot is the page itself on wide screens, a card on phones
        
       });
@@ -1235,20 +1229,6 @@ function wire() {
   $('#label-toggle').onchange = () => renderLabels();
   $('#label-full').onchange = () => renderLabels(false);
   // Pop-up panels close on an outside click or Escape.
-  // Feedback opens a new GitHub issue with the current settings filled in (the visitor sees and can edit
-  // them before posting; the issue is public).
-  $('#feedback').addEventListener('click', () => {
-    const c = readConfig();
-    const body = [
-      '<!-- What happened, or what would you like? -->', '', '',
-      '---', '<!-- The settings when you clicked Feedback (delete anything you would rather not share). -->',
-      `- Prompt: ${c.prompt}`,
-      `- Model: ${backend().label}, embedding ${embedderOf(backend()).label}, N ${c.N}, T′ ${c.Tprime}, max tokens ${c.maxNewTokens}`,
-      `- T ${fmtT(S.T)}, K ${S.K}, ${S.mode === 'map' ? 'most likely' : 'sample'}, target ${TARGETS[S.target].short}, ${S.dims}-D`,
-      `- Screen: ${innerWidth}×${innerHeight}`,
-    ].join('\n');
-    $('#feedback').href = 'https://github.com/timvieira/dpp-lm-demo/issues/new?' + new URLSearchParams({ title: 'Feedback: ', body });
-  });
   const pops = ['#viewmenu', '#specmenu', '#adv', '#exmenu'];
   document.addEventListener('click', (e) => { for (const id of pops) { const m = $(id); if (m?.open && !e.composedPath().includes(m) && !e.target.closest('.xpop')) m.open = false; } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const was = pops.some((id) => $(id)?.open); for (const id of pops) if ($(id)) $(id).open = false; if (!was && wide.matches) setDrawer(false); } });
@@ -1297,6 +1277,19 @@ function wire() {
     const h = Math.ceil(top.getBoundingClientRect().bottom);
     if (h) document.documentElement.style.setProperty('--top-h', `${h}px`);
   }).observe(top);
+  // The hint block sits at the left edge under the dock; when the dock (tall with Expert tools open) reaches it, it moves right of the dock.
+  const hintBlock = $('#hint-block'), dock = $('.dock');
+  const placeHint = () => {
+    hintBlock.classList.remove('beside');
+    if (!wide.matches) return;
+    const r = hintBlock.getBoundingClientRect();
+    if (r.height && dock.getBoundingClientRect().bottom + 8 > r.top) hintBlock.classList.add('beside');
+  };
+  const hintObs = new ResizeObserver(placeHint);
+  for (const el of [dock, hintBlock, $('#stage-hint'), $('#usage-note')]) hintObs.observe(el);
+  addEventListener('resize', placeHint);
+  wide.addEventListener('change', placeHint);
+  new MutationObserver(placeHint).observe(hintBlock, { childList: true, subtree: true, attributes: true, characterData: true, attributeFilter: ['hidden'] });
   // The plot ends where the Details bar begins (wide screens): keep --bar-h equal to the bar's height.
   const bar = $('#details');
   new ResizeObserver(() => {

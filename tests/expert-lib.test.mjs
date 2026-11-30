@@ -239,10 +239,10 @@ test('treeOf caches the seriation per Gram matrix', async () => {
   assert.equal(t.merges.length, 2);
 });
 
-// ---------- "Not super principled" ----------
-import { NP_NOTE, NP_DEFAULTS, npIsDefault, kernelFamily, drawnFamily, weightScale, lengthsFrom, pointRadii, volumeSuffix, modeT, presetNote, maxShift } from '../js/expert-lib.js';
+// ---------- "Sampling and display" ----------
+import { NP_DEFAULTS, npIsDefault, kernelFamily, drawnFamily, weightScale, lengthsFrom, volumeSuffix, modeT, presetNote, maxShift } from '../js/expert-lib.js';
 
-test('kernelFamily and drawnFamily: defaults are the paper weights and √κ; an override moves both; a Vector length choice wins for the drawing; point size does not change it', () => {
+test('kernelFamily and drawnFamily: defaults are the paper weights and √κ; an override moves both; a Vector length choice wins for the drawing', () => {
   assert.equal(kernelFamily(null, 'map'), 'quality');
   assert.equal(kernelFamily(null, 'sample'), 'importance');
   assert.equal(kernelFamily({ ...NP_DEFAULTS }, 'sample'), 'importance');
@@ -251,11 +251,10 @@ test('kernelFamily and drawnFamily: defaults are the paper weights and √κ; an
   assert.equal(drawnFamily({ ...NP_DEFAULTS }, 'sample'), 'quality');
   assert.equal(drawnFamily({ ...NP_DEFAULTS, weight: 'importance' }, 'map'), 'importance');
   assert.equal(drawnFamily({ ...NP_DEFAULTS, weight: 'importance', len: 'unit' }, 'map'), 'unit');
-  assert.equal(drawnFamily({ ...NP_DEFAULTS, len: 'importance', sizeQ: true }, 'map'), 'importance');
-  assert.equal(drawnFamily({ ...NP_DEFAULTS, sizeQ: true }, 'sample'), 'quality');
+  assert.equal(drawnFamily({ ...NP_DEFAULTS, len: 'importance' }, 'map'), 'importance');
 });
 
-test('weightScale, lengthsFrom and pointRadii', () => {
+test('weightScale and lengthsFrom', () => {
   const lk = [-1, -4, -2], logq = [-1.5, -2, -3], lw = lk.map((x, i) => x - logq[i]);
   assert.deepEqual(weightScale('quality', lk, lw), lk);
   assert.deepEqual(weightScale('importance', lk, lw), lw);
@@ -266,10 +265,6 @@ test('weightScale, lengthsFrom and pointRadii', () => {
   assert.ok(Math.abs(c[1] / c[0] - Math.exp(-1.5)) < 1e-12);
   const ci = lengthsFrom('importance', lk, lw);
   assert.ok(Math.abs(ci[2] / ci[0] - Math.exp(0.5 * (lw[2] - lw[0]))) < 1e-12);
-  const r = pointRadii(lk);
-  assert.equal(Math.max(...r), 1);
-  assert.ok(r.every((x) => x > 0.35 && x <= 1));
-  assert.ok(Math.abs(r[1] - (0.35 + 0.65 * Math.exp(-1.5))) < 1e-12);
 });
 
 test('volumeSuffix: empty when the drawn length is the kernel weight, else names the arrows (Sample default keeps its wording)', () => {
@@ -297,12 +292,11 @@ test('presetNote: matches, differs in the named settings, or nothing before a bu
   assert.equal(presetNote({ match: null, last: 'samp', now: { ...now, T: 1 } }), 'Differs from Samp, paper in picking mode, T, T′ and DPP weight.');
 });
 
-test('maxShift, npIsDefault, NP_NOTE', () => {
+test('maxShift and npIsDefault', () => {
   assert.equal(maxShift([[0, 1], [2, 3]], [[0, 1.5], [2, 3]]), 0.5);
   assert.equal(maxShift([[0]], [[0], [1]]), null);
   assert.ok(npIsDefault({ ...NP_DEFAULTS }));
   assert.ok(!npIsDefault({ ...NP_DEFAULTS, cone: true }));
-  assert.ok(!NP_NOTE.includes('—'));
 });
 
 test('inclusionRange is the smallest and largest finite value', () => {
