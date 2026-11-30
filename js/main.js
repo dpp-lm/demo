@@ -236,6 +236,7 @@ function setPool(pool, G, view) {
   G = sameStringsSameRows(pool.samples, G);
   $('#labels').innerHTML = '';
   S.pinned = -1;
+  S.open = new Set();   // cards expanded in place (phones)
   S.pool = pool;
   S.G = G;
   S.view = view;
@@ -472,7 +473,7 @@ function renderCards() {
   const order = S.sel.slice().sort((a, b) => (by(b) - by(a)) || (S.logp[b] - S.logp[a]));
   $('#selected').innerHTML = order.map((i) => {
     const s = S.pool.samples[i];
-    return `<li class="card${s.ended ? '' : ' cut'}" data-i="${i}">
+    return `<li class="card${s.ended ? '' : ' cut'}${S.open?.has(i) ? ' open' : ''}" data-i="${i}">
       <div class="txt">${escapeHtml(s.text)}${s.ended ? '' : ' …'}</div>
       <div class="meta"><span class="dot" style="background:${dotColor(i, true)}"></span>log p ${fmt(s.logp, 1)}<span>·</span><span class="fn">inclusion ${pct(incl(i))}<button type="button" class="xbtn" data-x="inclusion" aria-label="What is the inclusion probability?">?</button></span>${cutLabel(s)}</div></li>`;
   }).join('');
@@ -480,8 +481,18 @@ function renderCards() {
   $('#selected').querySelectorAll('.card').forEach((el) => {
     el.onmouseenter = () => plot.highlight(+el.dataset.i);
     el.onmouseleave = () => plot.highlight(-1);
-    el.onclick = (e) => { if (!e.target.closest('.xbtn')) inspect(+el.dataset.i); };
+    el.onclick = (e) => { if (!e.target.closest('.xbtn')) openCard(el); };
   });
+}
+// A tap on a card: on wide screens the inspector (beside the list) shows the full text; on phones the
+// inspector would be far up the page, so the card unfolds in place instead, and a second tap folds it.
+function openCard(el) {
+  const i = +el.dataset.i;
+  if (wide.matches) { inspect(i); return; }
+  const open = !el.classList.contains('open');
+  el.classList.toggle('open', open);
+  if (open) S.open.add(i); else S.open.delete(i);
+  plot.highlight(open ? i : -1);
 }
 // All completions, in the rail under the selected ones and in the same card style: one card per distinct
 // string (copies counted), most likely to be included first. Re-rendered at most every 150 ms, so
@@ -501,14 +512,14 @@ function renderAllCards() {
     $('#all-meta').textContent = `${S.pool.samples.length} completions, ${rows.length} distinct${cut ? `, ${cut} cut off at the token limit` : ''} · ${S.pi ? 'by inclusion' : 'by log p'}`;
     $('#all-cards').innerHTML = rows.map(({ i, n }) => {
       const s = S.pool.samples[i], on = sel.has(s.text);
-      return `<li class="card${s.ended ? '' : ' cut'}" data-i="${i}">
+      return `<li class="card${s.ended ? '' : ' cut'}${S.open?.has(i) ? ' open' : ''}" data-i="${i}">
       <div class="txt">${escapeHtml(s.text)}${s.ended ? '' : ' …'}</div>
       <div class="meta"><span class="dot" style="background:${dotColor(i, on)}${pointColors() && on ? `;box-shadow:0 0 0 1.5px var(--surface),0 0 0 3px ${css('--accent')}` : ''}"></span>${n > 1 ? `×${n}<span>·</span>` : ''}log p ${fmt(s.logp, 1)}<span>·</span>inclusion ${pct(incl(i))}${cutLabel(s)}</div></li>`;
     }).join('');
     $('#all-cards').querySelectorAll('.card').forEach((el) => {
       el.onmouseenter = () => plot.highlight(+el.dataset.i);
       el.onmouseleave = () => plot.highlight(-1);
-      el.onclick = () => inspect(+el.dataset.i);
+      el.onclick = () => openCard(el);
     });
   }, 150);
 }
@@ -1173,7 +1184,7 @@ function wire() {
   $('#model').addEventListener('change', onSettings);
   $('#embedder').addEventListener('change', onSettings);
   ['#live-N', '#live-Tp', '#live-max'].forEach((id) => $(id).addEventListener('change', onSettings));
-  // The target quality is part of κ, like T: it reweights the same completions, so it sits with T and K.
+  // The target quality is part of κ, like T (it reweights the same completions); an advanced choice, in the View menu.
   $('#target').innerHTML = Object.entries(TARGETS).map(([k, t]) => `<button type="button" class="pick-btn" data-target="${k}" aria-pressed="${k === S.target}">${t.short}</button>`).join('');
   $('#target').querySelectorAll('.pick-btn').forEach((b) => (b.onclick = () => {
     S.target = b.dataset.target;
@@ -1207,6 +1218,20 @@ function wire() {
   $('#label-toggle').onchange = () => renderLabels();
   $('#label-full').onchange = () => renderLabels(false);
   // Pop-up panels close on an outside click or Escape.
+  // Feedback opens a new GitHub issue with the current settings filled in (the visitor sees and can edit
+  // them before posting; the issue is public).
+  $('#feedback').addEventListener('click', () => {
+    const c = readConfig();
+    const body = [
+      '<!-- What happened, or what would you like? -->', '', '',
+      '---', '<!-- The settings when you clicked Feedback (delete anything you would rather not share). -->',
+      `- Prompt: ${c.prompt}`,
+      `- Model: ${backend().label} · embedding ${embedderOf(backend()).label} · N ${c.N} · T′ ${c.Tprime} · max tokens ${c.maxNewTokens}`,
+      `- T ${fmtT(S.T)} · K ${S.K} · ${S.mode === 'map' ? 'Most likely' : 'Sample'} · target ${TARGETS[S.target].short} · ${S.dims}-D`,
+      `- Screen: ${innerWidth}×${innerHeight}`,
+    ].join('\n');
+    $('#feedback').href = 'https://github.com/timvieira/dpp-lm-demo/issues/new?' + new URLSearchParams({ title: 'Feedback: ', body });
+  });
   const pops = ['#viewmenu', '#specmenu', '#adv', '#exmenu'];
   document.addEventListener('click', (e) => { for (const id of pops) { const m = $(id); if (m?.open && !e.composedPath().includes(m) && !e.target.closest('.xpop')) m.open = false; } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const was = pops.some((id) => $(id)?.open); for (const id of pops) if ($(id)) $(id).open = false; if (!was && wide.matches) setDrawer(false); } });

@@ -15,6 +15,7 @@ Weights:  modal run modal/app.py::download   (once; fills the volume on a CPU ma
 """
 import datetime
 import os
+import pathlib
 import time
 
 import modal
@@ -27,6 +28,10 @@ EMBEDDER_ID = "qwen3-emb"
 CONTRACT_VERSION = 1
 GPU = "L40S"                    # 48 GB: Qwen3-14B (4-bit weights unpacked to fp16, 30 GB) plus the KV cache
 GPU_DOLLARS_PER_SEC = 0.000542  # modal.com/pricing, L40S
+# The ensemble prototype's second model: GPT-2 (124M), the paper's Fig. 1 model, on a small GPU of its own.
+GPT2_REPO = "openai-community/gpt2"
+GPT2_GPU = "T4"
+T4_DOLLARS_PER_SEC = 0.000164   # modal.com/pricing; charged to the same meter in L40S-equivalent seconds
 # $30/month free credit. Budget ~$21 of GPU time and leave the rest for CPU, memory and slack.
 GPU_SECONDS_PER_MONTH = int(os.environ.get("GPU_SECONDS_PER_MONTH", 21 / GPU_DOLLARS_PER_SEC))
 RUNS_PER_USER_PER_DAY = 20
@@ -42,18 +47,24 @@ gpu_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install("torch==2.13.0", "transformers==5.24.0", "sentence-transformers==6.3.0", "numpy")
     .env({"HF_HOME": "/cache/hf", "TOKENIZERS_PARALLELISM": "false"})
+    # The ensemble prototype's pool code (plain PyTorch, shared with scripts/ensemble_pool.py).
+    .add_local_file(pathlib.Path(__file__).parent / "ensemble_lib.py", "/root/ensemble_lib.py")
 )
-web_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]")
+web_image = (
+    modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]")
+    # The ensemble endpoint checks the proposal's parameters with the pool code's own checks (pure Python at import).
+    .add_local_file(pathlib.Path(__file__).parent / "ensemble_lib.py", "/root/ensemble_lib.py")
+)
 
 
 def _month():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
 
 
-def _charge(seconds):
-    """Add GPU seconds to this month's meter."""
+def _charge(seconds, dollars_per_sec=GPU_DOLLARS_PER_SEC):
+    """Add GPU seconds to this month's meter (in L40S-equivalent seconds, so the budget is in dollars)."""
     key = f"gpu-seconds:{_month()}"
-    usage[key] = usage.get(key, 0) + float(seconds)
+    usage[key] = usage.get(key, 0) + float(seconds) * dollars_per_sec / GPU_DOLLARS_PER_SEC
 
 
 @app.function(image=gpu_image, volumes={"/cache": cache}, timeout=3600)
@@ -62,6 +73,7 @@ def download():
     from huggingface_hub import snapshot_download
     snapshot_download(MODEL_REPO, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
     snapshot_download(EMBEDDER)
+    snapshot_download(GPT2_REPO, allow_patterns=["*.json", "*.safetensors", "*.txt"])
     cache.commit()
     print("weights cached")
 
@@ -136,6 +148,19 @@ class Sampler:
         }
 
     @modal.method()
+    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed):
+        """A pool for the ensemble demo (lm-ensemble-demo), from a proposal of modal/ensemble_lib.py's family."""
+        from ensemble_lib import ensemble_pool
+        t0 = time.time()
+        try:
+            return ensemble_pool(self.tok, self.model, preset, fmt, n=n, proposal=proposal,
+                                 max_new_tokens=max_new_tokens, seed=seed, model_name=MODEL_REPO)
+        finally:
+            dt = time.time() - t0
+            self.charged += dt
+            _charge(dt)
+
+    @modal.method()
     def embed(self, texts):
         t0 = time.time()
         try:
@@ -145,6 +170,46 @@ class Sampler:
             self.charged += dt
             _charge(dt)
         return {"embedder": EMBEDDER, "embedderId": EMBEDDER_ID, "N": len(texts), "D": D, "G": G}
+
+
+@app.cls(image=gpu_image, gpu=GPT2_GPU, volumes={"/cache": cache}, max_containers=1,
+         scaledown_window=SCALEDOWN, timeout=600)
+class Gpt2Sampler:
+    """GPT-2 for the ensemble prototype (plain-text continuation only: it has no chat template)."""
+    @modal.enter()
+    def load(self):
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        self.started = time.time()
+        self.charged = 30 + SCALEDOWN
+        _charge(self.charged, T4_DOLLARS_PER_SEC)
+        self.tok = AutoTokenizer.from_pretrained(GPT2_REPO)
+        self.model = AutoModelForCausalLM.from_pretrained(GPT2_REPO, dtype=torch.float32).to("cuda").eval()
+
+    @modal.exit()
+    def settle(self):
+        _charge(max(0.0, time.time() - self.started - self.charged), T4_DOLLARS_PER_SEC)
+
+    @modal.method()
+    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed):
+        from ensemble_lib import ensemble_pool
+        assert fmt == "text", "GPT-2 has no chat template"
+        t0 = time.time()
+        try:
+            return ensemble_pool(self.tok, self.model, preset, fmt, n=n, proposal=proposal,
+                                 max_new_tokens=max_new_tokens, seed=seed, model_name=GPT2_REPO)
+        finally:
+            dt = time.time() - t0
+            self.charged += dt
+            _charge(dt, T4_DOLLARS_PER_SEC)
+
+
+# The ensemble prototype's models: key -> (Modal class, prompt formats it supports).
+ENSEMBLE_MODELS = {MODEL_KEY: ("Sampler", ("text", "chat")), "gpt2": ("Gpt2Sampler", ("text",))}
+
+
+def ensemble_runner(key):
+    return {"Sampler": Sampler, "Gpt2Sampler": Gpt2Sampler}[ENSEMBLE_MODELS[key][0]]()
 
 
 def unpack_awq(qweight, qzeros, scales, group_size, bits=4):
@@ -321,6 +386,7 @@ def web():
             "embedders": {EMBEDDER_ID: EMBEDDER}, "defaultEmbedder": EMBEDDER_ID,
             "limits": {"maxN": MAX_N, "maxNewTokens": MAX_TOKENS},
             "auth": "hf", "gpu_minutes_left_this_month": round(max(0, await budget_left()) / 60),
+            "ensemble": {k: list(v[1]) for k, v in ENSEMBLE_MODELS.items()},
         }
 
     @api.post("/sample")
@@ -348,6 +414,65 @@ def web():
         print(f"run by {user}: n={n} T'={t_prime} max={max_new}")
         try:
             return await Sampler().sample_pool.remote.aio(prompt, n, t_prime, max_new, seed)
+        except Exception as e:
+            raise Fail(500, "server", f"{type(e).__name__}: {e}")
+
+    @api.post("/ensemble_sample")
+    async def ensemble_endpoint(req: Request):
+        """The ensemble demo (timvieira.github.io/lm-ensemble-demo): N completions from a proposal, a local
+        f-ensemble of prompts A and B, scored under A, B and (optional) C. Body: {model, format, prompts: {A, B, C?},
+        n, proposal: {tau, wA, weights, Tprime}, max_new_tokens, seed?} (tau: a number, "inf", "-inf" or a name;
+        weights: "prefix" or "fixed"; 0.1 ≤ Tprime ≤ 2). Pages from before 27 Nov 2026 send t_prime instead of
+        proposal: the product of A and B at the old temperature, (p_A p_B)^(1/t_prime) token by token, which is
+        tau 0 at Tprime = t_prime / 2. Answer: the pool record of modal/ensemble_lib.py (schema 3)."""
+        from ensemble_lib import check_proposal, tau_json
+        user = await visitor(req)
+        body = await body_of(req)
+        key, fmt = str(body.get("model", MODEL_KEY)), str(body.get("format", "text"))
+        if key not in ENSEMBLE_MODELS:
+            raise Fail(400, "bad_request", f"Models: {', '.join(ENSEMBLE_MODELS)}.")
+        if fmt not in ENSEMBLE_MODELS[key][1]:
+            raise Fail(400, "bad_request", f"{key} supports the formats: {', '.join(ENSEMBLE_MODELS[key][1])}.")
+        pr = body.get("prompts") or {}
+        prompts = {k: str(pr.get(k, "")).strip() for k in ("A", "B", "C") if str(pr.get(k, "")).strip()}
+        if "A" not in prompts or "B" not in prompts or any(len(v) > 2000 for v in prompts.values()):
+            raise Fail(400, "bad_request", "Prompts A and B are needed, each at most 2000 characters (C is optional).")
+        try:
+            n, max_new = int(body.get("n", 200)), int(body.get("max_new_tokens", 32))
+        except (TypeError, ValueError):
+            raise Fail(400, "bad_request", "n and max_new_tokens must be numbers.")
+        if not (2 <= n <= MAX_N and 8 <= max_new <= MAX_TOKENS):
+            raise Fail(400, "bad_request", f"Allowed: 2 ≤ n ≤ {MAX_N}, 8 ≤ max_new_tokens ≤ {MAX_TOKENS}.")
+        if "proposal" in body:
+            if not isinstance(body["proposal"], dict):
+                raise Fail(400, "bad_request", "proposal must be an object {tau, wA, weights, Tprime}.")
+            raw = body["proposal"]
+        else:   # the older API
+            try:
+                t_prime = float(body.get("t_prime", 1.0))
+            except (TypeError, ValueError):
+                raise Fail(400, "bad_request", "t_prime must be a number.")
+            if not 0.2 <= t_prime <= 2.0:
+                raise Fail(400, "bad_request", "Allowed: 0.2 ≤ t_prime ≤ 2.")
+            raw = {"tau": 0.0, "wA": 0.5, "weights": "fixed", "Tprime": t_prime / 2}
+        try:
+            prop = check_proposal(raw)
+        except (TypeError, ValueError) as e:
+            raise Fail(400, "bad_request", f"proposal: {e}")
+        if not 0.1 <= prop["Tprime"] <= 2.0:
+            raise Fail(400, "bad_request", "Allowed: 0.1 ≤ Tprime ≤ 2.")
+        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        rkey = f"runs:{day}:{user}"
+        runs = await usage.get.aio(rkey, 0)
+        if runs >= RUNS_PER_USER_PER_DAY:
+            raise Fail(429, "rate_limit", f"You have used today's {RUNS_PER_USER_PER_DAY} runs. Please come back tomorrow.")
+        await usage.put.aio(rkey, runs + 1)
+        seed = int(body.get("seed", random.randrange(2**31)))
+        print(f"ensemble run by {user}: {key} {fmt} n={n} proposal tau'={tau_json(prop['tau'])} w_A={prop['wA']} "
+              f"{prop['weights']} T'={prop['Tprime']} max={max_new}")
+        preset = {"id": "custom", "label": "", fmt: prompts}
+        try:
+            return await ensemble_runner(key).ensemble_pool.remote.aio(preset, fmt, n, prop, max_new, seed)
         except Exception as e:
             raise Fail(500, "server", f"{type(e).__name__}: {e}")
 
@@ -387,6 +512,42 @@ def smoke():
     assert same < 1e-5
     for s in pool["samples"]:
         print(f"  logp={s['logp']:8.3f} logq={s['logq']:8.3f} n={s['nTokens']} ended={s['ended']} {s['text']!r}")
+
+
+@app.local_entrypoint()
+def ensemble_cache(only: str = "", models: str = "qwen3-14b,gpt2", formats: str = "text,chat", n: int = 200,
+                   tau: str = "product", w_a: float = 0.5, weights: str = "prefix", tprime: float = 0.5,
+                   max_new_tokens: int = 32, seed: int = 0):
+    """Pools for the ensemble demo: modal run modal/app.py::ensemble_cache [--only id,id] [--models ...]
+    [--tau product --w-a 0.5 --weights prefix --tprime 0.5]
+    Writes data/ensemble/<id>.<model>.<text|chat>.json for each preset in data/ensemble/presets.json, for every
+    format the model supports. The default proposal is the page's default (lm-ensemble-demo, DEFAULTS in
+    js/ensemble.js: the product at T' = ½, p_A · p_B token by token); the page uses a pool as cached only when its
+    settings match the pool's proposal. The pools are copied to lm-ensemble-demo's data/ by hand."""
+    import json
+    import sys
+    sys.path.insert(0, str(pathlib.Path(__file__).parent))
+    from ensemble_lib import check_proposal
+    prop = check_proposal({"tau": tau, "wA": w_a, "weights": weights, "Tprime": tprime})
+    root = pathlib.Path(__file__).parent.parent
+    presets = json.load(open(root / "data/ensemble/presets.json"))
+    want = {x for x in only.split(",") if x}
+    for p in presets:
+        if want and p["id"] not in want:
+            continue
+        for key in [m for m in models.split(",") if m]:
+            for fmt in [f for f in formats.split(",") if f in ENSEMBLE_MODELS[key][1]]:
+                rec = ensemble_runner(key).ensemble_pool.remote(p, fmt, n, prop, max_new_tokens, seed)
+                rec["standIn"], rec["modelKey"] = False, key
+                path = root / "data/ensemble" / f"{p['id']}.{key}.{fmt}.json"
+                path.write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
+                ends = {}
+                for s_ in rec["samples"]:
+                    ends[s_["end"]] = ends.get(s_["end"], 0) + 1
+                print(f"{p['id']}.{key}.{fmt}: {rec['N']} samples (ended by {ends}), "
+                      f"check {rec['checkMaxAbsErr']:.2e} nats, {rec['timing']}")
+                # A bug shows up as whole nats; fp16 on the GPU gives ~0.1 between incremental and one-pass scoring.
+                assert rec["checkMaxAbsErr"] < 0.5, "sampling sums disagree with teacher-forced scores"
 
 
 @app.function(image=gpu_image, volumes={"/cache": cache}, timeout=1800, memory=65536)
