@@ -17,7 +17,7 @@ import { usageStatus, initUsage } from './usage.js';
 import { drawCacheOn } from './draws-lib.js';
 import { serverExtras, queueText, newRequestId } from './expert-lib.js';
 import { groupsSection, initGroups, groupColors, groupInfo, groupsOff, groupsRecolor } from './groups.js';
-import { initInclusion, inclusionColors, inclusionRefresh, inclusionRecolor, onInclusionOn } from './inclusion.js';
+import { initInclusion, inclusionSection, inclusionGate, inclusionColors, inclusionRefresh, inclusionRecolor, onInclusionOn } from './inclusion.js';
 import { principledSection, initUnprincipled, npState, npModeT } from './unprincipled.js';
 import { initMatrices, matricesRefresh, matricesReset, panelBottom as matPanelBottom } from './matrix-panel.js';
 
@@ -36,10 +36,10 @@ export const onSelection = (fn) => listeners.selection.push(fn);
 export const onOff = (fn) => listeners.off.push(fn);
 export const poolChanged = () => { if (on) listeners.pool.forEach((f) => f()); };
 export const selectionChanged = () => { matricesRefresh(); inclusionRefresh(); if (on) listeners.selection.forEach((f) => f()); };   // the matrices panel is in the default view too
-/** Colors for the points and card dots: by inclusion probability (View menu, every visitor), else by group (expert switch on and Groups on), else null (his colors). */
 /** The theme changed: drop the cached colors of the colorings and the similarity matrices (main.js then redraws the plots and the cards). */
 export const themeChanged = () => { inclusionRecolor(); groupsRecolor(); matricesRefresh(true); };
-export const pointColors = () => inclusionColors() ?? (on ? groupColors() : null);
+/** Colors for the points and card dots while the expert switch is on: by inclusion probability, else by group, else null (his colors). */
+export const pointColors = () => on ? (inclusionColors() ?? groupColors()) : null;
 /** The "Sampling and display" options while the switch is on, else null (the default page). */
 export const xopt = () => (on ? npState() : null);
 /** T of the picking mode `to` after leaving `from`: one T unless the switch is on and each mode keeps its own. */
@@ -124,6 +124,7 @@ const readClosed = () => { try { return new Set(JSON.parse(localStorage.getItem(
 const writeClosed = (set) => { try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...set])); } catch { /* storage may be blocked */ } };
 
 registerSection(groupsSection);
+registerSection(inclusionSection);
 registerSection(principledSection);   // last
 
 function renderPanel() {
@@ -159,6 +160,7 @@ function setOn(v, { save = true } = {}) {
     listeners.off.forEach((f) => f());
     matricesReset();
   }
+  inclusionGate();
   H.refresh();
   if (v) renderPanel();
   matricesRefresh(true);
@@ -188,7 +190,7 @@ export function initExpert(hooks) {
   const ctx = { H, isExpert, rerender: renderPanel, onPool, onSelection, onOff, groups: groupInfo };
   initGroups(ctx);
   onInclusionOn(groupsOff);   // one coloring at a time
-  initInclusion(H);
+  initInclusion(H, ctx);
   initUnprincipled(ctx);
   initMatrices(ctx);
   for (const type of ['change', 'click']) $('#expert-body').addEventListener(type, (e) => SECTIONS.forEach((s) => s.on?.(e)));

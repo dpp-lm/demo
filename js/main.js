@@ -443,7 +443,7 @@ function renderReadout() {
 
 function renderVolHint() {
   const el = $('#vol-hint');
-  // The box is exact only when the plot's axes contain every selected vector: K ≤ 2 in 2-D, K ≤ 3 in 3-D.
+  // The box is drawn whenever 2 (2-D) or 2–3 (3-D) are selected. It is the scored volume itself only when the plot's axes contain every selected vector (K ≤ 2 in 2-D, K ≤ 3 in 3-D), else its projection.
   if (S.sel.length < 2) { el.innerHTML = ''; return; }
   if (S.sel.length > S.dims) { el.innerHTML = `<span class="muted">${S.dims === 1 ? 'volume drawn in 2-D and 3-D' : `volume drawn for K ≤ ${S.dims}`}</span>`; return; }
   if (coneOpen()) {   // expert: the box assumes the origin as a vertex, so it is not drawn while the cone is open
@@ -453,7 +453,7 @@ function renderVolHint() {
   }
   // expert: what the drawn volume belongs to when the drawn length is not the kernel's weight (default: Sample draws the √κ arrows)
   const xo = xopt(), suffix = volumeSuffix(kernelFamily(xo, S.mode), drawnFamily(xo, S.mode));
-  if (xo?.axes === 'fixed') { el.innerHTML = '<span class="muted">on fixed axes the box is not drawn</span>'; return; }   // expert:
+  if (xo?.axes === 'fixed') { el.innerHTML = '<span class="muted">on fixed axes the box is a projection</span>'; return; }   // expert:
   const tried = S.proj.sel.length === S.sel.length && S.sel.every((i) => S.proj.sel.includes(i));
   if (!axesFitSel()) {
     // Fitting fails only when the selected vectors are linearly dependent: the volume is then zero.
@@ -667,7 +667,7 @@ class Plot2D {
     const sel = new Set(S.sel);
     const idx = d3.range(N);
     const posD = idx.map((i) => (dims === 1 ? [this.dataXY(i, S.c[i])[0], this.dataXY(i, 1)[1]] : this.dataXY(i, S.c[i])));
-    const vol = dims === 2 && S.sel.length === 2 && axesFitSel() && !coneOpen();   // expert: no box while the cone is open
+    const vol = dims === 2 && S.sel.length === 2 && !coneOpen();   // the box of the two selected arrows is always drawn (a projection when the axes do not contain them); expert: not while the cone is open
     const volD = vol ? parallelotope([0, 0], S.sel.map((i) => posD[i])) : { faces: [], corners: [] };
     if (!this.bx) this.fit([...posD, ...volD.corners.map((c) => c.p)]);   // framed once, when first drawn
     Object.assign(this, { posD, volD, sel });
@@ -752,7 +752,7 @@ const plot = {
         });
       }
       this.p3.update({
-        coords: S.proj.shown ?? S.proj.coords, c: S.c, sel: S.sel, fitted: S.proj.fitted, exact: axesFitSel(),
+        coords: S.proj.shown ?? S.proj.coords, c: S.c, sel: S.sel, fitted: S.proj.fitted,
         volume: !coneOpen(), gridMix: parseFloat(css('--grid-mix')) || 0.3, pointFade: parseFloat(css('--point-fade')) || 0.6,   // expert:
         ...colorHooks(), accent: css('--accent'), text: css('--text-2'), muted: css('--muted'), bg: css(wide.matches ? '--bg' : '--surface'),   // the plot is the page itself on wide screens, a card on phones
        

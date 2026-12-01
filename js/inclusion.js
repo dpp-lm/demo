@@ -1,6 +1,7 @@
 // "Color by inclusion probability": color the points of the plot and the dots on the cards by the probability that the
 // completion is in a subset drawn from the K-DPP at the current T and K (S.pi, the value the cards print as "inclusion").
-// A view option in the View menu for every visitor, off by default and not stored. It uses the same color hooks as Groups
+// An expert tool (section "Inclusion probability" of the Expert tools panel), off by default and not stored; the choice is
+// kept in memory while the expert switch is off and comes back when it is turned on. It uses the same color hooks as Groups
 // (expert.js pointColors), so the 2-D plot, the 3-D plot and the card dots follow, and the two colorings exclude each other.
 // The scale (linear from the smallest to the largest value among the completions) lives in expert-lib.js.
 
@@ -8,7 +9,7 @@ import { EXPLAIN } from './explain.js';
 import { inclusionRange, inclusionRamp, inclusionShade, inclusionSteps, INCLUSION_STEPS, inclusionTicks } from './expert-lib.js';
 import { rampBetween, parseHex, viridis } from './matrices.js';
 
-let on = false, H = null, legend = null, opts = null, box = null, lastSig = '';
+let on = false, H = null, ctx = null, legend = null, lastSig = '';
 let cache = null;   // { pool, pi, n, undef, lo, hi, colors } for the pool and probabilities on screen
 const turnedOn = [];
 
@@ -38,7 +39,7 @@ export const onInclusionOn = (fn) => turnedOn.push(fn);
 
 /** The colors for the pool on screen, { undef } when no K-DPP exists, or null when the mode is off or there is no pool. */
 function state() {
-  const info = on ? H?.inclusion() : null;
+  const info = on && ctx?.isExpert() ? H?.inclusion() : null;
   if (!info) return null;
   const n = info.pool.samples.length;
   if (cache && cache.pool === info.pool && cache.pi === info.pi && cache.n === n) return cache;
@@ -90,27 +91,52 @@ export function inclusionRefresh() {
   renderLegend();
 }
 
-/** Turn the coloring on or off, keep the menu's checkbox true to it, and redraw the plot, the cards and the legend. */
+/** Turn the coloring on or off, keep the panel true to it, and redraw the plot, the cards and the legend. */
 export function setInclusion(v) {
   v = !!v;
   const was = on;
   on = v;
-  const cb = document.getElementById('incl-toggle');
-  if (cb) cb.checked = v;
-  if (opts) opts.hidden = !v;
   if (v && !was) turnedOn.forEach((f) => f());
   lastSig = '';
   H?.redraw();
   inclusionRefresh();
+  ctx?.rerender();
 }
 
-export function initInclusion(hooks) {
+/** The expert switch changed: the coloring and its legend follow it (the caller redraws the plot and the cards). */
+export function inclusionGate() {
+  cache = null;
+  lastSig = '';
+  inclusionRefresh();
+}
+
+const q = (x, what) => `<button type="button" class="xbtn" data-x="${x}" aria-label="${what}">?</button>`;
+function render() {
+  const dis = on ? '' : ' disabled';
+  return `<label class="toggle"><input type="checkbox" data-f="incl-on"${on ? ' checked' : ''}><span>Color by inclusion probability${q('inclcolor', 'What does the color show?')}</span></label>
+    <label class="x-row"><span class="x-lab">Colors</span><select class="x-select" data-f="incl-palette" aria-label="Colors"${dis}>${Object.entries(PALETTES).map(([k, v]) => `<option value="${k}"${k === palette ? ' selected' : ''}>${v.label}</option>`).join('')}</select></label>
+    <label class="toggle"><input type="checkbox" data-f="incl-steps"${steps ? ' checked' : ''}${dis}><span>In ${INCLUSION_STEPS} steps</span></label>`;
+}
+
+function onMenu(e) {
+  const f = e.target.dataset?.f;
+  if (e.type !== 'change' || !f?.startsWith('incl-')) return;
+  const restyle = () => { cache = null; lastSig = ''; H?.redraw(); inclusionRefresh(); ctx.rerender(); };
+  if (f === 'incl-on') setInclusion(e.target.checked);
+  else if (f === 'incl-palette') { palette = e.target.value; restyle(); }
+  else if (f === 'incl-steps') { steps = e.target.checked; restyle(); }
+}
+
+export const inclusionSection = { id: 'inclusion', title: 'Inclusion probability', render, on: onMenu };
+
+export function initInclusion(hooks, c) {
   H = hooks;
+  ctx = c;
   EXPLAIN.inclcolor = {
     title: 'Color by inclusion probability',
     body: `<p>The inclusion probability of a completion is the chance that a subset drawn from the K-DPP over the completions, at the current $T$ and $K$, contains it. The color of a point is that probability, and the selected points keep their marker.</p>
       <p>In Most likely mode the subset is the greedy pick, while the color still shows the K-DPP's inclusion probability.</p>
-      <p>The scale runs linearly from the smallest to the largest probability among the completions, so the colors use their whole range whether the probabilities are all small or reach 100%. The legend gives both ends. Pale points are unlikely and dark, saturated points are likely. Under the toggle you can change the colors, or show them in ${INCLUSION_STEPS} steps, which are easier to tell apart.</p>`,
+      <p>The scale runs linearly from the smallest to the largest probability among the completions, so the colors use their whole range whether the probabilities are all small or reach 100%. The legend gives both ends. Pale points are unlikely and dark, saturated points are likely. In the panel you can change the colors, or show them in ${INCLUSION_STEPS} steps, which are easier to tell apart.</p>`,
   };
   legend = document.createElement('div');
   legend.id = 'incl-legend';
@@ -118,17 +144,4 @@ export function initInclusion(hooks) {
   legend.hidden = true;
   legend.setAttribute('aria-label', 'Inclusion probability');
   document.querySelector('.stage').append(legend);
-  const cb = document.getElementById('incl-toggle');
-  cb.checked = false;
-  cb.addEventListener('change', () => setInclusion(cb.checked));
-  // The color scale and the stepped version, shown under the toggle while the coloring is on.
-  opts = document.createElement('div');
-  opts.className = 'incl-opts';
-  opts.hidden = true;
-  opts.innerHTML = `<label>Colors <select id="incl-palette">${Object.entries(PALETTES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
-    <label class="toggle"><input type="checkbox" id="incl-steps"><span>In ${INCLUSION_STEPS} steps</span></label>`;
-  cb.closest('label').after(opts);
-  const restyle = () => { cache = null; lastSig = ''; H?.redraw(); inclusionRefresh(); };
-  opts.querySelector('#incl-palette').addEventListener('change', (e) => { palette = e.target.value; restyle(); });
-  opts.querySelector('#incl-steps').addEventListener('change', (e) => { steps = e.target.checked; restyle(); });
 }

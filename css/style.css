@@ -597,7 +597,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); margin: 4px 0 0; }
   .drawer-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
   .drawer .stage-foot, .drawer .stage-bar { display: contents; }
   /* The legend's own items join the row: the "selected" key stays hidden (the red of the selection explains itself),
-     but #vol-hint (the spanned-volume key, or the Fit axes button when the box is not drawn) shows whenever it has
+     but #vol-hint (the spanned-volume key, or the Fit axes button when the axes do not contain the selection) shows whenever it has
      content. It starts at zero width and grows up to its text, taking the free space before the stage note does. */
   .drawer .legend { display: contents; }
   .drawer .legend > .lg:first-child { display: none; }

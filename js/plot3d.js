@@ -231,7 +231,8 @@ export class Plot3D {
     const disc = (p, r, c, side) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: c, side })); m.position.copy(p); this.dyn.add(m); };
     if (o.selRing) for (const i of o.sel) { disc(this.current[i], 2.5 * r0, o.selRing, THREE.BackSide); disc(this.current[i], 1.6 * r0, o.selColor(i), THREE.FrontSide); }
     for (const i of this.marks ?? []) if (this.current[i]) disc(this.current[i], 3.4 * r0, new THREE.Color(o.text ?? cssv('--text-2')), THREE.BackSide);
-    if (o.sel.length >= 2 && few && o.volume !== false && o.exact !== false) {
+    // The box the selected vectors span is drawn whenever there are 2 or 3 of them (not while the cone is open, o.volume).
+    if (o.sel.length >= 2 && few && o.volume !== false) {
       const v = o.sel.map((i) => this.current[i]);
       const n = v.length;
       const corner = (mask) => v.reduce((c, x, k) => (mask & (1 << k) ? c.add(x) : c), new THREE.Vector3());
