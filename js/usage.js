@@ -24,7 +24,7 @@ export function usageStatus(B, body) {
   if (on && !st.loaded) {
     st.loaded = true;
     let expert = false;
-    try { expert = !!get('expert-toggle')?.checked; } catch { /* ignore */ }
+    try { expert = !!get('expert-toggle')?.checked; } catch { /* ignore */ }   // false when the page has no switch (no ?expert)
     send(loadEvent(st, { referrer: document.referrer, expert }));
   }
   usageNotice();

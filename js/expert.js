@@ -1,4 +1,5 @@
-// Expert tools: a switch in the bottom bar and an "Expert" menu next to View. Everything here sits behind
+// Expert tools: a switch in the bottom bar and an "Expert" menu next to View. The switch exists only when the
+// URL has an `expert` parameter (?expert), and then the tools start on. Everything here sits behind
 // the switch except the queue position, which reads GET /queue for any server that reports a queue.
 // main.js calls initExpert(hooks) once and a few small functions below; nothing else of it is touched.
 //
@@ -21,13 +22,12 @@ import { initInclusion, inclusionSection, inclusionGate, inclusionColors, inclus
 import { principledSection, initUnprincipled, npState, npModeT } from './unprincipled.js';
 import { initMatrices, matricesRefresh, matricesReset, panelBottom as matPanelBottom } from './matrix-panel.js';
 
-const KEY = 'dpp-expert';
 let H = null;
 let on = false;
 const listeners = { pool: [], selection: [], off: [] };
 
-const read = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
-const write = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* storage may be blocked */ } };
+/** The page was opened with ?expert (any value): the switch is built and the tools start on. */
+const urlExpert = () => { try { return new URLSearchParams(location.search).has('expert'); } catch { return false; } };
 
 export const isExpert = () => on;
 /** Tools register here: onPool(fn) after a new pool is shown, onSelection(fn) after the subset or its readouts change, onOff(fn) when the switch goes off (restore upstream's behavior). */
@@ -148,10 +148,10 @@ function fitPanel() {
   p.style.maxHeight = `${Math.max(160, innerHeight - bar - top - 14)}px`;
 }
 
-function setOn(v, { save = true } = {}) {
+function setOn(v) {
   on = v;
-  if (save) write(v);
-  $('#expert-toggle').checked = v;
+  const sw = $('#expert-toggle');
+  if (sw) sw.checked = v;
   $('#xpanel').hidden = !v;
   $('#xgo').hidden = !v;
   if (v) { applyServerExtras(); }
@@ -166,6 +166,39 @@ function setOn(v, { save = true } = {}) {
   matricesRefresh(true);
 }
 
+/** Add the switch to the bottom bar (v) or remove it from the page (not v). Absent from the DOM, it is not focusable or announced. */
+function showSwitch(v) {
+  const bar = document.querySelector('.expert-bar');
+  const had = $('#expert-toggle');
+  if (!v) { had?.closest('label')?.remove(); return; }
+  if (had) return;
+  const label = document.createElement('label');
+  label.className = 'toggle expert-switch';
+  label.innerHTML = '<input type="checkbox" id="expert-toggle" role="switch"><span>Expert tools</span>';
+  bar.append(label);
+  label.querySelector('input').addEventListener('change', (e) => { setOn(e.target.checked); if (e.target.checked && !matchMedia('(min-width: 901px)').matches) $('#xpanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+}
+
+// Hidden way in besides ?expert: typing the letters e, x, p, e, r, t (any case, no Ctrl, Meta or Alt) outside a text field
+// shows the switch and turns the tools on; typing them again turns the tools off and hides the switch. Any other key, or a
+// pause of more than 2 s, restarts the sequence. Nothing on the page mentions it.
+function initSecretKey() {
+  const WORD = 'expert';
+  let at = 0, last = 0;
+  addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || typeof e.key !== 'string') return;
+    const t = e.target;
+    if (t?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || t?.isContentEditable) { at = 0; return; }
+    const now = Date.now();
+    if (now - last > 2000) at = 0;
+    last = now;
+    if (e.key.length === 1 && e.key.toLowerCase() === WORD[at]) at++; else at = e.key.length === 1 && e.key.toLowerCase() === WORD[0] ? 1 : 0;
+    if (at < WORD.length) return;
+    at = 0;
+    if (on) { setOn(false); showSwitch(false); } else { showSwitch(true); setOn(true); }
+  });
+}
+
 export function initExpert(hooks) {
   H = hooks;
   EXPLAIN.gmethod = { title: 'Grouping method', body: '<p>How the completions are split into groups. All methods use only the similarity between completions.</p><ul><li><b>Tree</b> cuts the average-linkage tree on $1 - \\cos$, the one that orders the similarity matrices.</li><li><b>Far apart</b> uses complete linkage: no group holds two completions farther apart than the height at which it formed.</li><li><b>Average</b> uses average linkage, which balances that with group size.</li><li><b>k-means</b> builds compact groups around centers, so an isolated completion can join the nearest group.</li></ul>' };
@@ -174,8 +207,7 @@ export function initExpert(hooks) {
   const anchor = document.querySelector('.drawer-body > .stage-bar');   // the bar that holds View
   const bar = document.createElement('span');
   bar.className = 'expert-bar';
-  bar.innerHTML = `<button type="button" class="matbtn" id="xgo" hidden>Expert</button>
-    <label class="toggle expert-switch"><input type="checkbox" id="expert-toggle" role="switch"><span>Expert tools</span></label>`;
+  bar.innerHTML = '<button type="button" class="matbtn" id="xgo" hidden>Expert</button>';   // the switch is added by showSwitch()
   anchor.after(bar);
   const panel = document.createElement('section');
   panel.id = 'xpanel';
@@ -184,7 +216,6 @@ export function initExpert(hooks) {
   panel.setAttribute('aria-label', 'Expert tools');
   panel.innerHTML = '<h2>Expert tools</h2><div id="expert-body"></div>';
   document.querySelector('.dock').append(panel);
-  $('#expert-toggle').addEventListener('change', (e) => { setOn(e.target.checked); if (e.target.checked && !matchMedia('(min-width: 901px)').matches) $('#xpanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $('#xgo').onclick = () => $('#xpanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   // The tools: the page's own bits of state they read, and how they redraw.
   const ctx = { H, isExpert, rerender: renderPanel, onPool, onSelection, onOff, groups: groupInfo };
@@ -203,6 +234,7 @@ export function initExpert(hooks) {
   }, true);
   window.addEventListener('resize', fitPanel);
   new ResizeObserver(fitPanel).observe(document.querySelector('.dock'));
-  if (read()) setOn(true, { save: false });
+  initSecretKey();
+  if (urlExpert()) { showSwitch(true); setOn(true); }   // before the first /status answer, so the usage load event reads the switch as on
   initUsage();
 }
