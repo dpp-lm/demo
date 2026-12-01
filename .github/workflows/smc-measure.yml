@@ -1,0 +1,54 @@
+name: SMC measurement (ensemble demo, on Modal)
+
+# Run by hand: importance sampling vs SMC on the ensemble demo's prompts (modal run modal/app.py::smc_measure).
+# The tables go to the run's summary page; the per-run numbers are kept as an artifact. Costs GPU time from the
+# Modal credit: 11 pools per pair and seed, about 20 s each on the L40S.
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: 'Preset ids, comma-separated'
+        default: 'physicist_author'
+      model:
+        description: 'qwen3-14b or gpt2'
+        default: 'qwen3-14b'
+      format:
+        description: 'text or chat'
+        default: 'text'
+      n:
+        description: 'Particles (completions) per run'
+        default: '200'
+      seeds:
+        description: 'Seeds, comma-separated'
+        default: '0,1,2'
+      threshold:
+        description: 'SMC resamples when ESS < threshold × N'
+        default: '0.5'
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install modal==1.6.3
+      - name: Measure
+        run: |
+          modal run modal/app.py::smc_measure --pairs "${{ inputs.pairs }}" --model "${{ inputs.model }}" \
+            --fmt "${{ inputs.format }}" --n "${{ inputs.n }}" --seeds "${{ inputs.seeds }}" \
+            --threshold "${{ inputs.threshold }}" | tee measure.log
+          python3 -c "import sys,json; sys.path.insert(0,'scripts'); from smc_measure import tables; print(tables(json.load(open('smc-measure.json'))))" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smc-measure
+          path: |
+            smc-measure.json
+            measure.log
