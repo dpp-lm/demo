@@ -184,9 +184,11 @@ def resample_indices(lw, kind, gen):
     import torch
     N = lw.shape[0]
     w = torch.exp(lw - torch.logsumexp(lw, 0))
+    dev = gen.device                                               # the generator's device (the GPU on Modal)
     if kind == "multinomial":
-        return torch.multinomial(w.float(), N, replacement=True, generator=gen).tolist()
-    u = (torch.rand(1, generator=gen, dtype=torch.float64) + torch.arange(N, dtype=torch.float64)) / N
+        return torch.multinomial(w.float().to(dev), N, replacement=True, generator=gen).tolist()
+    u0 = torch.rand(1, generator=gen, dtype=torch.float64, device=dev).cpu()
+    u = (u0 + torch.arange(N, dtype=torch.float64)) / N
     c = torch.cumsum(w, 0)
     c[-1] = 1.0
     return torch.searchsorted(c, u).clamp(max=N - 1).tolist()
