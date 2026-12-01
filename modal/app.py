@@ -148,13 +148,13 @@ class Sampler:
         }
 
     @modal.method()
-    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed):
+    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed, smc=None):
         """A pool for the ensemble demo (lm-ensemble-demo), from a proposal of modal/ensemble_lib.py's family."""
         from ensemble_lib import ensemble_pool
         t0 = time.time()
         try:
             return ensemble_pool(self.tok, self.model, preset, fmt, n=n, proposal=proposal,
-                                 max_new_tokens=max_new_tokens, seed=seed, model_name=MODEL_REPO)
+                                 max_new_tokens=max_new_tokens, seed=seed, model_name=MODEL_REPO, smc=smc)
         finally:
             dt = time.time() - t0
             self.charged += dt
@@ -191,13 +191,13 @@ class Gpt2Sampler:
         _charge(max(0.0, time.time() - self.started - self.charged), T4_DOLLARS_PER_SEC)
 
     @modal.method()
-    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed):
+    def ensemble_pool(self, preset, fmt, n, proposal, max_new_tokens, seed, smc=None):
         from ensemble_lib import ensemble_pool
         assert fmt == "text", "GPT-2 has no chat template"
         t0 = time.time()
         try:
             return ensemble_pool(self.tok, self.model, preset, fmt, n=n, proposal=proposal,
-                                 max_new_tokens=max_new_tokens, seed=seed, model_name=GPT2_REPO)
+                                 max_new_tokens=max_new_tokens, seed=seed, model_name=GPT2_REPO, smc=smc)
         finally:
             dt = time.time() - t0
             self.charged += dt
@@ -516,13 +516,13 @@ def smoke():
 
 @app.local_entrypoint()
 def ensemble_cache(only: str = "", models: str = "qwen3-14b,gpt2", formats: str = "text,chat", n: int = 200,
-                   tau: str = "product", w_a: float = 0.5, weights: str = "prefix", tprime: float = 0.5,
+                   tau: str = "product", w_a: float = 0.5, weights: str = "prefix", tprime: float = 1.0,
                    max_new_tokens: int = 32, seed: int = 0):
     """Pools for the ensemble demo: modal run modal/app.py::ensemble_cache [--only id,id] [--models ...]
-    [--tau product --w-a 0.5 --weights prefix --tprime 0.5]
+    [--tau product --w-a 0.5 --weights prefix --tprime 1]
     Writes data/ensemble/<id>.<model>.<text|chat>.json for each preset in data/ensemble/presets.json, for every
     format the model supports. The default proposal is the page's default (lm-ensemble-demo, DEFAULTS in
-    js/ensemble.js: the product at T' = ½, p_A · p_B token by token); the page uses a pool as cached only when its
+    js/ensemble.js: the product at T' = 1, √(p_A p_B) token by token; Tim, 1 Dec); the page uses a pool as cached only when its
     settings match the pool's proposal. The pools are copied to lm-ensemble-demo's data/ by hand."""
     import json
     import sys
@@ -548,6 +548,38 @@ def ensemble_cache(only: str = "", models: str = "qwen3-14b,gpt2", formats: str 
                       f"check {rec['checkMaxAbsErr']:.2e} nats, {rec['timing']}")
                 # A bug shows up as whole nats; fp16 on the GPU gives ~0.1 between incremental and one-pass scoring.
                 assert rec["checkMaxAbsErr"] < 0.5, "sampling sums disagree with teacher-forced scores"
+
+
+@app.local_entrypoint()
+def smc_measure(pairs: str = "physicist_author", model: str = "qwen3-14b", fmt: str = "text", n: int = 200,
+                seeds: str = "0,1,2", threshold: float = 0.5, max_new_tokens: int = 32, out: str = "smc-measure.json"):
+    """Importance sampling vs SMC (docs: lm-ensemble-demo TODO.md, "Next: SMC as a method"). For each pair and seed:
+    an IS pool from the default proposal (the product), and at each named τ an IS pool and an SMC run from the
+    paper's proposal for that τ (τ' = τ, weights following the prefix, T' = 1). Writes every record's summary to
+    `out` and prints the tables (scripts/smc_measure.py)."""
+    import json
+    import sys
+    sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "scripts"))
+    from smc_measure import TAUS, summarize, tables
+    root = pathlib.Path(__file__).parent.parent
+    presets = {p["id"]: p for p in json.load(open(root / "data/ensemble/presets.json"))}
+    runner = ensemble_runner(model)
+    runs = []
+    for pid in [x for x in pairs.split(",") if x]:
+        for seed in [int(x) for x in seeds.split(",") if x]:
+            jobs = [("is", "default", None, None)]
+            for name in TAUS:
+                prop = {"tau": name, "wA": 0.5, "weights": "prefix", "Tprime": 1.0}
+                jobs += [("is", name, prop, None), ("smc", name, prop, {"tau": name, "threshold": threshold})]
+            for method, name, prop, smc in jobs:
+                rec = runner.ensemble_pool.remote(presets[pid], fmt, n, prop, max_new_tokens, seed, smc)
+                runs.append(summarize(rec, pid, seed, method, name))
+                r = runs[-1]
+                print(f"{pid} seed {seed} {method:3s} {name:9s} distinct {r['distinct']:3d}  "
+                      f"ESS at own τ {r['ess'].get(name if name != 'default' else 'product', float('nan')):6.1f}  "
+                      f"resamples {r.get('resamples', '-')}  {rec['timing']}", flush=True)
+    (root / out).write_text(json.dumps(runs, indent=1))
+    print(tables(runs))
 
 
 @app.function(image=gpu_image, volumes={"/cache": cache}, timeout=1800, memory=65536)

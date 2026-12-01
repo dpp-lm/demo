@@ -137,6 +137,72 @@ def proposal_logprobs(la, lb, ends, prop, LA=None, LB=None):
     return lr
 
 
+# ---------------------------------------------------------------- SMC (the paper's Algorithm 1)
+# Particles are drawn from the same proposal, one token at a time, but each carries a log-weight toward one target
+# φ_τ (the global generalised mean with equal weights, ½ and ½). After each step the weight is multiplied by
+# ψ(x' | x) / r(x' | x), where ψ(x' | x) = f(p⃗_A(x x'), p⃗_B(x x')) / f(p⃗_A(x), p⃗_B(x)) is the shaping function of
+# §5.2 (prefix probabilities; for ending, the complete strings' probabilities). The ψ's telescope to φ_τ(y), so a
+# particle that is never resampled ends with weight φ_τ(y)/r(y), as in importance sampling. When the effective
+# sample size of the weights falls below threshold × N, the particles are resampled (all of them, finished ones
+# included, as in Algorithm 1) and every weight is set to their mean, so the mean final weight is still an unbiased
+# estimate of Z = Σ_y φ_τ(y) (log Ẑ = log mean exp(logw)).
+SMC_DEFAULT = {"tau": 0.0, "threshold": 0.5, "resampling": "systematic"}
+
+
+def check_smc(p):
+    """SMC's parameters, checked: {"tau": the target's power, "threshold": η in [0, 1] (resample when ESS < η N;
+    0 never resamples, 1 always does), "resampling": "systematic" | "multinomial"}. Raises ValueError."""
+    q = {"tau": parse_tau(p.get("tau", 0.0)), "threshold": float(p.get("threshold", 0.5)),
+         "resampling": str(p.get("resampling", "systematic"))}
+    if not 0.0 <= q["threshold"] <= 1.0:
+        raise ValueError("the resampling threshold must be between 0 and 1")
+    if q["resampling"] not in ("systematic", "multinomial"):
+        raise ValueError('resampling must be "systematic" or "multinomial"')
+    return q
+
+
+def log_target(LA, LB, tau):
+    """log f(p_A, p_B) for the target: the generalised mean with equal weights, of float64 log-probability
+    tensors (elementwise). τ = 0: ½(log p_A + log p_B); ±∞: max and min."""
+    import torch
+    if tau == 0.0:
+        return 0.5 * (LA + LB)
+    if math.isinf(tau):
+        return torch.maximum(LA, LB) if tau > 0 else torch.minimum(LA, LB)
+    return (torch.logaddexp(tau * LA, tau * LB) - math.log(2.0)) / tau
+
+
+def ess_of(lw):
+    """The effective sample size (Σw)²/Σw² of log-weights (a float64 tensor)."""
+    import torch
+    return float(torch.exp(2 * torch.logsumexp(lw, 0) - torch.logsumexp(2 * lw, 0)))
+
+
+def resample_indices(lw, kind, gen):
+    """N ancestor indices drawn in proportion to exp(lw): "systematic" (one uniform, N evenly spaced points; keeps
+    more distinct particles, the same expectation) or "multinomial" (the paper's Algorithm 1)."""
+    import torch
+    N = lw.shape[0]
+    w = torch.exp(lw - torch.logsumexp(lw, 0))
+    dev = gen.device                                               # the generator's device (the GPU on Modal)
+    if kind == "multinomial":
+        return torch.multinomial(w.float().to(dev), N, replacement=True, generator=gen).tolist()
+    u0 = torch.rand(1, generator=gen, dtype=torch.float64, device=dev).cpu()
+    u = (u0 + torch.arange(N, dtype=torch.float64)) / N
+    c = torch.cumsum(w, 0)
+    c[-1] = 1.0
+    return torch.searchsorted(c, u).clamp(max=N - 1).tolist()
+
+
+def reorder_cache(cache, idx):
+    """The model's cache with its batch rows in the order idx (SMC's resampling): a transformers Cache is reordered
+    in place; a tensor cache (a toy model in the tests) is indexed."""
+    if hasattr(cache, "reorder_cache"):
+        cache.reorder_cache(idx)
+        return cache
+    return cache[idx]
+
+
 def prompt_ids(tok, prompt, chat=False, chat_kw=None):
     if chat:
         prompt = tok.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False,
@@ -251,11 +317,18 @@ def _cut_line(text):
 
 
 def ensemble_sample(tok, model, A, B, n, proposal=None, max_new_tokens=32, seed=0, batch_size=100,
-                    chat=False, chat_kw=None):
-    """N completions i.i.d. from the proposal, a local f-ensemble of prompts A and B (see the module docstring)."""
+                    chat=False, chat_kw=None, smc=None, trace=None):
+    """N completions from the proposal, a local f-ensemble of prompts A and B (see the module docstring): i.i.d.
+    (importance sampling), or, with smc (check_smc's dict), as N particles of the paper's SMC toward the target
+    φ_smc["tau"], all in one batch. With SMC, each completion gets "logw" (its final log-weight) and, if trace is a
+    dict, it receives the run's history: per step the ESS before resampling, whether it resampled, and the
+    ancestor of each particle (indices into the previous step's particles)."""
     import inspect
     import torch
     prop = check_proposal(proposal if proposal is not None else PROPOSAL_DEFAULT)
+    smc = check_smc(smc) if smc is not None else None
+    if smc is not None:
+        batch_size = n                                             # SMC: the particles interact, one batch
     dev = next(model.parameters()).device
     ia = torch.tensor([prompt_ids(tok, A, chat, chat_kw)], device=dev)
     ib = torch.tensor([prompt_ids(tok, B, chat, chat_kw)], device=dev)
@@ -273,6 +346,9 @@ def ensemble_sample(tok, model, A, B, n, proposal=None, max_new_tokens=32, seed=
             # Text: the sentence rules above. Chat: a reply ends where the model ends its turn.
             done, kind, end = [False] * Bn, ["eos" if chat else "line"] * Bn, [None] * Bn
             seqs = [[] for _ in range(Bn)]
+            lw = torch.zeros(Bn, dtype=torch.float64)                  # SMC: each particle's log-weight
+            lf = torch.zeros(Bn, dtype=torch.float64)                  # SMC: log f(p⃗_A(x), p⃗_B(x)); f(1, 1) = 1
+            steps = []                                                 # SMC: the run's history
             pa = pb = None
             sa, sb = ia.repeat(Bn, 1), ib.repeat(Bn, 1)
             for step in range(max_new_tokens + 1):
@@ -304,6 +380,7 @@ def ensemble_sample(tok, model, A, B, n, proposal=None, max_new_tokens=32, seed=
                         for k, l in {"A": la, "B": lb, "local": local}.items()}
                 endp["r"] = tokp["r"]
                 nl = nxt.cpu().tolist()
+                was_done = list(done)
                 for b in range(Bn):
                     if done[b]:
                         continue
@@ -320,17 +397,44 @@ def ensemble_sample(tok, model, A, B, n, proposal=None, max_new_tokens=32, seed=
                         continue
                     if not chat:
                         kind[b] = ending_kind(tok.decode(seqs[b]))
+                if smc is not None:
+                    # Weight update for the particles that moved this step: ψ / r, with ψ from the prefix (or, for
+                    # an ending, the complete string) probabilities after the step, which acc now holds.
+                    moved = torch.tensor([not d for d in was_done])
+                    lf_new = log_target(acc["A"], acc["B"], smc["tau"])
+                    lw = torch.where(moved, lw + (lf_new - lf) - tokp["r"].where(moved, torch.zeros(Bn, dtype=torch.float64)), lw)
+                    lf = torch.where(moved, lf_new, lf)
+                    e = ess_of(lw)
+                    rs = e < smc["threshold"] * Bn and not all(done)
+                    anc = None
+                    if rs:
+                        anc = resample_indices(lw, smc["resampling"], gen)
+                        idx = torch.tensor(anc)
+                        lw = torch.full((Bn,), float(torch.logsumexp(lw, 0) - math.log(Bn)), dtype=torch.float64)
+                        lf = lf[idx]
+                        acc = {k: v[idx] for k, v in acc.items()}
+                        done, kind, end = [done[i] for i in anc], [kind[i] for i in anc], [end[i] for i in anc]
+                        seqs = [list(seqs[i]) for i in anc]
+                        dix = idx.to(dev)
+                        pa, pb = reorder_cache(pa, dix), reorder_cache(pb, dix)
+                        nxt = nxt[dix]
+                    steps.append({"step": step, "ess": round(e, 3), "resampled": rs, "ancestors": anc,
+                                  "active": sum(not d for d in done)})
                 if all(done):
                     break
                 sa = sb = nxt[:, None]
             acc = {k: v.tolist() for k, v in acc.items()}
+            if smc is not None and trace is not None:
+                trace.update({"steps": steps, "logZ": float(torch.logsumexp(lw, 0) - math.log(Bn)),
+                              "ess": ess_of(lw)})
+            lwl = lw.tolist()
             for b in range(Bn):
                 text = tok.decode([t for t in seqs[b] if t not in eos_set], skip_special_tokens=True)
                 out.append({
                     "ids": seqs[b], "endKind": end[b] if end[b] in KINDS else None,
                     "text": _cut_line(text) if end[b] == "token" else text,
                     "logpA": acc["A"][b], "logpB": acc["B"][b], "logr": acc["r"][b], "loglocal": acc["local"][b],
-                    "nTokens": len(seqs[b]),
+                    "nTokens": len(seqs[b]), **({"logw": lwl[b]} if smc is not None else {}),
                     "end": {"any": "sentence", "upper": "sentence", "nodigit": "sentence", "line": "line",
                             "token": "line", "eos": "eos", "max": "max"}[end[b]],
                 })
@@ -373,7 +477,7 @@ CHAT_KW = {"enable_thinking": False}   # Qwen3: answer directly, no reasoning bl
 
 
 def ensemble_pool(tok, model, preset, fmt="text", n=200, proposal=None, max_new_tokens=32, seed=0,
-                  chat_kw=CHAT_KW, model_name="", check=True):
+                  chat_kw=CHAT_KW, model_name="", check=True, smc=None):
     """One preset's pool in one prompt format ("text": continue the prompt as plain text, as in the paper's
     Fig. 1; "chat": the prompts are user messages in the model's chat template and the completions are its
     replies): samples from the proposal (a local f-ensemble of A and B), scored under A, B and (if given) C."""
@@ -382,8 +486,10 @@ def ensemble_pool(tok, model, preset, fmt="text", n=200, proposal=None, max_new_
     prop = check_proposal(proposal if proposal is not None else PROPOSAL_DEFAULT)
     import time
     t0 = time.time()
+    smc = check_smc(smc) if smc is not None else None
+    trace = {}
     S = ensemble_sample(tok, model, preset["A"], preset["B"], n, prop, max_new_tokens, seed,
-                        chat=chat, chat_kw=chat_kw)
+                        chat=chat, chat_kw=chat_kw, smc=smc, trace=trace)
     t1 = time.time()
     seqs, bnd = [s["ids"] for s in S], [s["endKind"] for s in S]
     if preset.get("C"):
@@ -403,6 +509,8 @@ def ensemble_pool(tok, model, preset, fmt="text", n=200, proposal=None, max_new_
         "model": model_name, "chat": chat,
         "proposal": {"kind": "local_f", "tau": tau_json(prop["tau"]), "wA": prop["wA"], "weights": prop["weights"],
                      "Tprime": prop["Tprime"], "end": "one choice"},
+        **({"method": "smc", "smc": {"tau": tau_json(smc["tau"]), "threshold": smc["threshold"],
+                                     "resampling": smc["resampling"], **trace}} if smc is not None else {"method": "is"}),
         "maxNewTokens": max_new_tokens, "stop": "sentence-or-line-v2", "N": len(S), "seed": seed,
         "checkMaxAbsErr": check_err,
         "timing": {"sample_s": round(t1 - t0, 2), "score_s": round(time.time() - t1, 2)},
