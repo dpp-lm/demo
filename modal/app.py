@@ -516,13 +516,13 @@ def smoke():
 
 @app.local_entrypoint()
 def ensemble_cache(only: str = "", models: str = "qwen3-14b,gpt2", formats: str = "text,chat", n: int = 200,
-                   tau: str = "product", w_a: float = 0.5, weights: str = "prefix", tprime: float = 0.5,
+                   tau: str = "product", w_a: float = 0.5, weights: str = "prefix", tprime: float = 1.0,
                    max_new_tokens: int = 32, seed: int = 0):
     """Pools for the ensemble demo: modal run modal/app.py::ensemble_cache [--only id,id] [--models ...]
-    [--tau product --w-a 0.5 --weights prefix --tprime 0.5]
+    [--tau product --w-a 0.5 --weights prefix --tprime 1]
     Writes data/ensemble/<id>.<model>.<text|chat>.json for each preset in data/ensemble/presets.json, for every
     format the model supports. The default proposal is the page's default (lm-ensemble-demo, DEFAULTS in
-    js/ensemble.js: the product at T' = ½, p_A · p_B token by token); the page uses a pool as cached only when its
+    js/ensemble.js: the product at T' = 1, √(p_A p_B) token by token; Tim, 1 Dec); the page uses a pool as cached only when its
     settings match the pool's proposal. The pools are copied to lm-ensemble-demo's data/ by hand."""
     import json
     import sys
