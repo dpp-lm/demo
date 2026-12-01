@@ -192,6 +192,15 @@ def resample_indices(lw, kind, gen):
     return torch.searchsorted(c, u).clamp(max=N - 1).tolist()
 
 
+def reorder_cache(cache, idx):
+    """The model's cache with its batch rows in the order idx (SMC's resampling): a transformers Cache is reordered
+    in place; a tensor cache (a toy model in the tests) is indexed."""
+    if hasattr(cache, "reorder_cache"):
+        cache.reorder_cache(idx)
+        return cache
+    return cache[idx]
+
+
 def prompt_ids(tok, prompt, chat=False, chat_kw=None):
     if chat:
         prompt = tok.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False,
@@ -405,8 +414,7 @@ def ensemble_sample(tok, model, A, B, n, proposal=None, max_new_tokens=32, seed=
                         done, kind, end = [done[i] for i in anc], [kind[i] for i in anc], [end[i] for i in anc]
                         seqs = [list(seqs[i]) for i in anc]
                         dix = idx.to(dev)
-                        pa.reorder_cache(dix)
-                        pb.reorder_cache(dix)
+                        pa, pb = reorder_cache(pa, dix), reorder_cache(pb, dix)
                         nxt = nxt[dix]
                     steps.append({"step": step, "ess": round(e, 3), "resampled": rs, "ancestors": anc,
                                   "active": sum(not d for d in done)})
